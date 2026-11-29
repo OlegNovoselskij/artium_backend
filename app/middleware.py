@@ -54,3 +54,27 @@ class RequestContextMiddleware:
                 },
             )
             request_id_var.reset(token)
+
+
+class CloudFrontSchemeMiddleware:
+    """Restores the real scheme behind CloudFront.
+
+    On AWS the chain is browser -(HTTPS)-> CloudFront -(HTTP)-> ALB -> app, so the app
+    would build http:// URLs (redirects, admin static files). CloudFront sends the
+    scheme the browser used in CloudFront-Forwarded-Proto. Without CloudFront the
+    header is absent and nothing changes.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            proto = Headers(scope=scope).get("cloudfront-forwarded-proto")
+            if proto in ("http", "https"):
+                secure = proto == "https"
+                if scope["type"] == "http":
+                    scope["scheme"] = "https" if secure else "http"
+                else:
+                    scope["scheme"] = "wss" if secure else "ws"
+        await self.app(scope, receive, send)

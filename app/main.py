@@ -22,7 +22,7 @@ from app.api.v1 import (
     users,
 )
 from app.logging_config import configure_logging
-from app.middleware import RequestContextMiddleware
+from app.middleware import CloudFrontSchemeMiddleware, RequestContextMiddleware
 from app.patterns.observer.subscribers import register_subscribers
 
 configure_logging()
@@ -41,6 +41,7 @@ app.add_middleware(
     expose_headers=["X-Request-ID", "X-Cache", "Retry-After", "Content-Disposition"],
     max_age=600,
 )
+app.add_middleware(CloudFrontSchemeMiddleware)  # https:// URLs behind CloudFront on AWS
 app.add_middleware(RequestContextMiddleware)  # added last = outermost: it sees every request
 
 app.include_router(health.router)
