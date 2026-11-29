@@ -108,3 +108,54 @@ jobs:
             -o ServerAliveInterval=30 \
             "$SSH_USER@$SSH_HOST" \
             "cd ~/atrium/infra && git pull --ff-only && bash scripts/deploy-image.sh '$IMAGE'"
+  # AWS stand: image to ECR, then migrations and rolling update on ECS (if the stand is up)
+  aws:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # lets the job get an OIDC token and assume the AWS role, no stored keys
+    concurrency:
+      group: aws-deploy
+      cancel-in-progress: false
+    env:
+      AWS_REGION: eu-north-1
+      ECR_REPOSITORY: atrium-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::537101771973:role/atrium-github-backend
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - id: vars
+        run: |
+          echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      # Tags are immutable in ECR: a re-run of the same commit reuses the existing image
+      - id: exists
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag=${{ steps.vars.outputs.tag }} > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.found != 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.exists.outputs.found != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: prod
+          push: true
+          provenance: false
+          tags: ${{ steps.vars.outputs.image }}
+          cache-from: type=gha,scope=ecr
+          cache-to: type=gha,mode=max,scope=ecr
+      - name: Save the tag for Terraform
+        run: aws ssm put-parameter --name /atrium/backend/image_tag --value "${{ steps.vars.outputs.tag }}" --type String --overwrite
+      - name: Deploy to the stand
+        env:
+          IMAGE: ${{ steps.vars.outputs.image }}
+        run: bash deploy/ecs-deploy.sh
