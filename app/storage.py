@@ -48,21 +48,21 @@ class S3Storage:
 
         client_config = Config(
             signature_version="s3v4",
-            s3={"addressing_style": "path"},
+            # path style for RustFS / R2, AWS S3 picks the right style itself
+            s3={"addressing_style": "path" if endpoint_url else "auto"},
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
             connect_timeout=5,
             read_timeout=15,
             retries={"max_attempts": 2},
         )
-        common = dict(
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name=region,
-            config=client_config,
-        )
-        self._client = boto3.client("s3", endpoint_url=endpoint_url, **common)
-        self._signer = boto3.client("s3", endpoint_url=public_endpoint_url, **common)
+        common = dict(region_name=region, config=client_config)
+        # On AWS the keys are empty: boto3 then uses the default credential chain (ECS task role)
+        if access_key and secret_key:
+            common.update(aws_access_key_id=access_key, aws_secret_access_key=secret_key)
+
+        self._client = boto3.client("s3", endpoint_url=endpoint_url or None, **common)
+        self._signer = boto3.client("s3", endpoint_url=public_endpoint_url or None, **common)
 
     def _bucket_for(self, key: str) -> str:
         return self._public_bucket if is_public_key(key) else self._bucket
