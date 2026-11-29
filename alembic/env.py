@@ -8,7 +8,7 @@ from alembic import context
 
 sys.path.append(os.getcwd())
 import app.models
-from app.database import Base
+from app.database import DATABASE_URL, Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -62,7 +62,8 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    config.set_main_option("sqlalchemy.url", os.getenv("DATABASE_URL"))
+    # "%" must be doubled for configparser: URL-encoded passwords contain it
+    config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

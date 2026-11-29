@@ -11,6 +11,10 @@ S3_PUBLIC_BASE_URL = os.getenv("S3_PUBLIC_BASE_URL", "").rstrip("/")  # e.g. htt
 S3_AUTO_SETUP = os.getenv("S3_AUTO_SETUP", "true").lower() == "true"  # create buckets / bucket policy (off in prod)
 S3_SIGN_CONTENT_LENGTH = os.getenv("S3_SIGN_CONTENT_LENGTH", "true").lower() == "true"  # storage rejects a PUT of another size
 
+# On AWS: no endpoint and no keys, boto3 uses the regional S3 endpoint and the ECS task role
+if os.getenv("S3_USE_IAM_ROLE", "false").lower() == "true":
+    S3_ENDPOINT_URL = S3_PUBLIC_ENDPOINT_URL = S3_ACCESS_KEY = S3_SECRET_KEY = ""
+
 UPLOAD_URL_TTL_SECONDS = 15 * 60
 UPLOAD_TICKET_TTL_SECONDS = 6 * 60 * 60
 DOWNLOAD_URL_TTL_SECONDS = 60 * 60
