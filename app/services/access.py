@@ -3,15 +3,22 @@ from sqlalchemy.orm import Session
 from app.exceptions import (
     CourseNotFound,
     LessonNotFound,
+    MaterialNotFound,
     ModuleNotFound,
     NotCourseOwner,
     QuestionNotFound,
     QuizNotFound,
 )
-from app.models.catalog import Course, Lesson, Module
+from app.models.catalog import Course, Lesson, LessonMaterial, Module
 from app.models.quiz import Question, Quiz
 from app.models.user import User
-from app.repository import course_repository, curriculum_repository, enrollment_repository, quiz_repository
+from app.repository import (
+    course_repository,
+    curriculum_repository,
+    enrollment_repository,
+    media_repository,
+    quiz_repository,
+)
 
 
 def can_manage_course(course: Course, user: User | None) -> bool:
@@ -55,6 +62,15 @@ def get_lesson_for_edit(db: Session, lesson_id: int, user: User) -> Lesson:
     if not can_manage_course(lesson.module.course, user):
         raise NotCourseOwner()
     return lesson
+
+
+def get_material_for_edit(db: Session, material_id: int, user: User) -> LessonMaterial:
+    material = media_repository.get_material(db, material_id)
+    if material is None:
+        raise MaterialNotFound()
+    if not can_manage_course(material.lesson.module.course, user):
+        raise NotCourseOwner()
+    return material
 
 
 def get_quiz_for_edit(db: Session, quiz_id: int, user: User) -> Quiz:

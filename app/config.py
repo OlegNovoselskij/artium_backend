@@ -55,6 +55,15 @@ SQS_REGION = os.getenv("SQS_REGION", "eu-north-1")
 DOCUMENT_POLL_SECONDS = int(os.getenv("DOCUMENT_POLL_SECONDS", "10"))  # long polling, SQS allows up to 20
 DOCUMENT_TIMEOUT_MINUTES = int(os.getenv("DOCUMENT_TIMEOUT_MINUTES", "30"))  # queued for longer = failed
 
+# Study material drafts from the extracted text: the same worker talks to the LLM Lambda through two more queues.
+# It needs text extraction; without both queue URLs the teacher gets "not available".
+LLM_JOBS_QUEUE_URL = os.getenv("LLM_JOBS_QUEUE_URL", "")
+LLM_RESULTS_QUEUE_URL = os.getenv("LLM_RESULTS_QUEUE_URL", "")
+LLM_GENERATION_ENABLED = bool(DOCUMENT_PROCESSING_ENABLED and LLM_JOBS_QUEUE_URL and LLM_RESULTS_QUEUE_URL)
+# longer than all retries of the Lambda with their pauses
+LLM_TIMEOUT_MINUTES = int(os.getenv("LLM_TIMEOUT_MINUTES", "60"))
+LLM_RESULT_MAX_BYTES = 1024**2  # a real result is a few tens of kilobytes
+
 VALKEY_URL = os.getenv("VALKEY_URL", "redis://localhost:6379/0")
 
 WS_TICKET_TTL_SECONDS = 60

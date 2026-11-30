@@ -142,6 +142,19 @@ class S3Storage:
             raise StorageUnavailable() from error
         return {"size": response["ContentLength"], "content_type": response.get("ContentType")}
 
+    def read_object(self, key: str, max_bytes: int) -> bytes:
+        """The content of a small object the backend has to check itself. Files of users go by presigned URLs."""
+        try:
+            response = self._client.get_object(Bucket=self._bucket_for(key), Key=key)
+            with response["Body"] as body:
+                data = body.read(max_bytes + 1)
+        except (BotoCoreError, ClientError) as error:
+            logger.exception("get_object failed for %s", key)
+            raise StorageUnavailable() from error
+        if len(data) > max_bytes:
+            raise ValueError(f"the object is larger than {max_bytes} bytes")
+        return data
+
     def list_objects(self, prefix: str) -> list[dict]:
         found = []
         try:

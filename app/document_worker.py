@@ -4,6 +4,8 @@ One loop, three steps:
 1. send a job for every "pending" material and mark it "queued";
 2. read results from SQS and save them to the database;
 3. mark materials that stayed "queued" for too long as "failed".
+When generation is on, the same loop does the same three steps for study material drafts
+(app/generation_worker.py): a separate ECS task would cost money and has almost nothing to do.
 
 SQS delivers a message at least once, so every step is safe to repeat.
 """
@@ -15,12 +17,14 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.sql import func
 
-from app import config
+from app import config, generation_worker
 from app.database import SessionLocal
-from app.document_queue import SqsDocumentQueue, get_document_queue
+from app.dependency import get_storage
+from app.document_queue import SqsDocumentQueue, get_document_queue, get_generation_queue
 from app.logging_config import configure_logging
 from app.repository import media_repository
 from app.schemas.document_messages import ProcessingJob, ProcessingResult
+from app.storage import S3Storage
 
 logger = logging.getLogger("document_worker")
 
@@ -100,9 +104,30 @@ def expire_stale() -> int:
     return expired
 
 
-def run_once(queue: SqsDocumentQueue) -> bool:
+def run_generation_steps(queue: SqsDocumentQueue, storage: S3Storage) -> bool:
+    ok = True
+    for name, step in (
+        ("send generation jobs", lambda: generation_worker.dispatch_pending(queue)),
+        ("receive generation results", lambda: generation_worker.receive_results(queue, storage)),
+        ("expire stale generations", generation_worker.expire_stale),
+    ):
+        if _stop:
+            break
+        try:
+            step()
+        except Exception:
+            logger.exception("Could not %s", name)
+            ok = False
+    return ok
+
+
+def run_once(
+    queue: SqsDocumentQueue, generation_queue: SqsDocumentQueue | None = None, storage: S3Storage | None = None
+) -> bool:
     """One pass of the loop. A broken step does not block the others. Returns False if any step failed."""
     ok = True
+    if generation_queue is not None:
+        ok = run_generation_steps(generation_queue, storage)
     backlog = False
     try:
         backlog = dispatch_pending(queue) == SEND_BATCH
@@ -131,9 +156,11 @@ def main() -> None:
     signal.signal(signal.SIGINT, _request_stop)
 
     queue = get_document_queue()
-    logger.info("Document worker started")
+    generation_queue = get_generation_queue() if config.LLM_GENERATION_ENABLED else None
+    storage = get_storage() if generation_queue else None
+    logger.info("Document worker started, generation is %s", "on" if generation_queue else "off")
     while not _stop:
-        if not run_once(queue) and not _stop:
+        if not run_once(queue, generation_queue, storage) and not _stop:
             time.sleep(ERROR_PAUSE_SECONDS)
     logger.info("Document worker stopped")
 

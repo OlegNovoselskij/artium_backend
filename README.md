@@ -54,6 +54,7 @@ and others. To start over from an empty database: `docker compose down -v`.
 | `S3_*` | object storage (endpoint, public endpoint, keys, bucket) | RustFS |
 | `VALKEY_URL` | cache, rate limits, realtime, nonces | compose service `valkey` |
 | `DOCUMENT_JOBS_QUEUE_URL`, `DOCUMENT_RESULTS_QUEUE_URL`, `SQS_REGION` | text extraction from materials (AWS SQS) | empty: the feature is off |
+| `LLM_JOBS_QUEUE_URL`, `LLM_RESULTS_QUEUE_URL`, `LLM_TIMEOUT_MINUTES` | study material drafts (AWS SQS and Lambda); needs text extraction | empty: the feature is off |
 | `EMAIL_PROVIDER` | `smtp` (Mailpit), `resend`, `brevo`, `console` | `smtp` |
 | `GOOGLE_CLIENT_ID` | Google sign-in (set it in `.env`) | empty |
 | `LOG_LEVEL`, `LOG_FORMAT` | logging (`text` or `json`) | `INFO`, `text` |
@@ -81,7 +82,9 @@ Notable decisions: emails go through a transactional outbox (written in the same
 sent by `app/worker.py` with retries); files travel directly between the browser and the storage through presigned
 URLs; text extraction from lesson materials runs in an AWS Lambda: a new material is saved as `pending`,
 `app/document_worker.py` sends a job to SQS and saves the result that comes back (it works only on AWS, so it is
-not part of Compose; the tests use a fake queue); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
+not part of Compose; the tests use a fake queue). Study material drafts go the same way to a second Lambda: the
+teacher asks for a draft, reviews it and chooses which questions are copied into the quiz of the module
+(`app/generation_worker.py` reads the result from S3 and validates it again); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
 
@@ -99,6 +102,7 @@ app/
   services/       business logic
   worker.py       email worker
   document_worker.py  document processing jobs and results
+  generation_worker.py  study material drafts: jobs and results (runs inside the document worker)
 tests/            unit and integration tests
 alembic/          migrations
 ```

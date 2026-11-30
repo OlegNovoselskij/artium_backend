@@ -41,3 +41,8 @@ class SqsDocumentQueue:
 
 def get_document_queue() -> SqsDocumentQueue:
     return SqsDocumentQueue(config.DOCUMENT_JOBS_QUEUE_URL, config.DOCUMENT_RESULTS_QUEUE_URL, config.SQS_REGION)
+
+
+def get_generation_queue() -> SqsDocumentQueue:
+    """The pair of queues of the LLM Lambda: the same operations, other URLs."""
+    return SqsDocumentQueue(config.LLM_JOBS_QUEUE_URL, config.LLM_RESULTS_QUEUE_URL, config.SQS_REGION)

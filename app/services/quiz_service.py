@@ -61,18 +61,24 @@ def delete_quiz(db: Session, quiz_id: int, user: User) -> None:
     db.commit()
 
 
-def add_question(db: Session, quiz_id: int, user: User, data: QuestionIn) -> Question:
-    quiz = get_quiz_for_edit(db, quiz_id, user)
+def build_question(db: Session, quiz_id: int, data: QuestionIn) -> Question:
+    """Adds a question at the end of the quiz. The caller checks the rights and commits."""
     question = Question(
-        quiz_id=quiz.id,
+        quiz_id=quiz_id,
         text=data.text,
         question_type=data.question_type,
         points=data.points,
         explanation=data.explanation,
-        position=quiz_repository.next_question_position(db, quiz.id),
+        position=quiz_repository.next_question_position(db, quiz_id),
     )
     question.options = [AnswerOption(text=o.text, is_correct=o.is_correct) for o in data.options]
     quiz_repository.add(db, question)
+    return question
+
+
+def add_question(db: Session, quiz_id: int, user: User, data: QuestionIn) -> Question:
+    quiz = get_quiz_for_edit(db, quiz_id, user)
+    question = build_question(db, quiz.id, data)
     db.commit()
     return quiz_repository.get_question(db, question.id)
 

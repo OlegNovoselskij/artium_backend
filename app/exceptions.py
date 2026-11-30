@@ -225,3 +225,31 @@ class ReviewAlreadyExists(Exception):
 
 class ReviewNotAllowed(Exception):
     pass
+
+
+class GenerationNotFound(Exception):
+    pass
+
+
+class GenerationAlreadyOpen(Exception):
+    pass
+
+
+class GenerationNotReady(Exception):
+    pass
+
+
+class GenerationUnavailable(Exception):
+    pass
+
+
+class MaterialTextNotReady(Exception):
+    pass
+
+
+class ModuleHasNoQuiz(Exception):
+    pass
+
+
+class InvalidQuestionSelection(Exception):
+    pass
