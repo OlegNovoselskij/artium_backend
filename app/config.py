@@ -46,6 +46,15 @@ MATERIAL_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
 }
 
+# Text extraction from lesson materials: the document worker sends jobs to the Lambda through SQS and reads
+# results back. Without both queue URLs (local development) the feature is off.
+DOCUMENT_JOBS_QUEUE_URL = os.getenv("DOCUMENT_JOBS_QUEUE_URL", "")
+DOCUMENT_RESULTS_QUEUE_URL = os.getenv("DOCUMENT_RESULTS_QUEUE_URL", "")
+DOCUMENT_PROCESSING_ENABLED = bool(DOCUMENT_JOBS_QUEUE_URL and DOCUMENT_RESULTS_QUEUE_URL)
+SQS_REGION = os.getenv("SQS_REGION", "eu-north-1")
+DOCUMENT_POLL_SECONDS = int(os.getenv("DOCUMENT_POLL_SECONDS", "10"))  # long polling, SQS allows up to 20
+DOCUMENT_TIMEOUT_MINUTES = int(os.getenv("DOCUMENT_TIMEOUT_MINUTES", "30"))  # queued for longer = failed
+
 VALKEY_URL = os.getenv("VALKEY_URL", "redis://localhost:6379/0")
 
 WS_TICKET_TTL_SECONDS = 60

@@ -1,6 +1,7 @@
 import uuid
 
 import jwt
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import config
@@ -152,6 +153,10 @@ def confirm_material(
         content_type=claims["ct"],
         size_bytes=head["size"],
     )
+    if config.DOCUMENT_PROCESSING_ENABLED:
+        # saved in the same transaction as the material (outbox): the job can't be lost between the two
+        material.processing_status = "pending"
+        material.processing_updated_at = func.now()
     media_repository.add_material(db, material)
     db.commit()
     storage_quota.release(claims["key"])

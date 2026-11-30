@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 LessonType = Literal["video", "article"]
+ProcessingStatus = Literal["pending", "queued", "done", "needs_ocr", "no_text", "skipped", "failed"]
 
 
 class ModuleCreate(BaseModel):
@@ -67,6 +68,7 @@ class MaterialOut(BaseModel):
     original_filename: str
     content_type: str | None
     size_bytes: int | None
+    processing_status: ProcessingStatus | None  # text extraction; null when the file was never sent
 
 
 class LessonOut(LessonSummary):

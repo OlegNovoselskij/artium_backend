@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -98,6 +98,7 @@ class Lesson(Base):
 
 class LessonMaterial(Base):
     __tablename__ = "lesson_materials"
+    __table_args__ = (Index("ix_lesson_materials_processing_status", "processing_status"),)
 
     id = Column(Integer, primary_key=True, index=True)
     lesson_id = Column(Integer, ForeignKey("lessons.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -106,5 +107,11 @@ class LessonMaterial(Base):
     original_filename = Column(String, nullable=False)
     content_type = Column(String)
     size_bytes = Column(BigInteger)
+    # Text extraction (app/document_worker.py). NULL: the file was never sent for processing.
+    # pending, queued, done, needs_ocr, no_text, skipped, failed
+    processing_status = Column(String)
+    processing_error = Column(String)
+    text_key = Column(String)  # storage key of the extracted text, only for "done"
+    processing_updated_at = Column(DateTime(timezone=True))
 
     lesson = relationship("Lesson", back_populates="materials")

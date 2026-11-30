@@ -53,6 +53,7 @@ and others. To start over from an empty database: `docker compose down -v`.
 | `PUBLIC_API_URL` | public address of the API (QR code on certificates) | `http://localhost:8000` |
 | `S3_*` | object storage (endpoint, public endpoint, keys, bucket) | RustFS |
 | `VALKEY_URL` | cache, rate limits, realtime, nonces | compose service `valkey` |
+| `DOCUMENT_JOBS_QUEUE_URL`, `DOCUMENT_RESULTS_QUEUE_URL`, `SQS_REGION` | text extraction from materials (AWS SQS) | empty: the feature is off |
 | `EMAIL_PROVIDER` | `smtp` (Mailpit), `resend`, `brevo`, `console` | `smtp` |
 | `GOOGLE_CLIENT_ID` | Google sign-in (set it in `.env`) | empty |
 | `LOG_LEVEL`, `LOG_FORMAT` | logging (`text` or `json`) | `INFO`, `text` |
@@ -78,7 +79,9 @@ contain all SQL.
 
 Notable decisions: emails go through a transactional outbox (written in the same transaction as the business change,
 sent by `app/worker.py` with retries); files travel directly between the browser and the storage through presigned
-URLs; one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
+URLs; text extraction from lesson materials runs in an AWS Lambda: a new material is saved as `pending`,
+`app/document_worker.py` sends a job to SQS and saves the result that comes back (it works only on AWS, so it is
+not part of Compose; the tests use a fake queue); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
 
@@ -95,6 +98,7 @@ app/
   scripts/        make_admin, seed_demo, export_openapi
   services/       business logic
   worker.py       email worker
+  document_worker.py  document processing jobs and results
 tests/            unit and integration tests
 alembic/          migrations
 ```

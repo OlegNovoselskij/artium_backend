@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,6 +18,36 @@ def get_material(db: Session, material_id: int) -> LessonMaterial | None:
 
 def get_material_by_key(db: Session, file_key: str) -> LessonMaterial | None:
     return db.query(LessonMaterial).filter(LessonMaterial.file_key == file_key).first()
+
+
+def claim_pending_material(db: Session) -> LessonMaterial | None:
+    """The oldest material waiting to be sent, locked until commit. Other workers skip it."""
+    return (
+        db.query(LessonMaterial)
+        .filter(LessonMaterial.processing_status == "pending")
+        .order_by(LessonMaterial.id)
+        .with_for_update(skip_locked=True)
+        .first()
+    )
+
+
+def lock_material(db: Session, material_id: int) -> LessonMaterial | None:
+    return db.query(LessonMaterial).filter(LessonMaterial.id == material_id).with_for_update().first()
+
+
+def fail_stale_materials(db: Session, queued_before: datetime) -> int:
+    return (
+        db.query(LessonMaterial)
+        .filter(LessonMaterial.processing_status == "queued", LessonMaterial.processing_updated_at < queued_before)
+        .update(
+            {
+                "processing_status": "failed",
+                "processing_error": "timeout: no result from document processing",
+                "processing_updated_at": func.now(),
+            },
+            synchronize_session=False,
+        )
+    )
 
 
 def add_material(db: Session, material: LessonMaterial) -> LessonMaterial:

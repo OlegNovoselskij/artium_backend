@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rolls a new backend image out to the AWS stand (ECS): migrations first, then api and worker.
+# Rolls a new backend image out to the AWS stand (ECS): migrations first, then api, worker and document worker.
 # Does nothing when the stand is down: it is created and destroyed by Terraform, and on the next
 # "terraform apply" it starts with the latest tag anyway (read from SSM).
 set -euo pipefail
@@ -26,7 +26,8 @@ register() {
 
 api_td=$(register atrium-api)
 worker_td=$(register atrium-worker)
-echo "Registered $api_td and $worker_td"
+document_td=$(register atrium-document-worker)
+echo "Registered $api_td, $worker_td and $document_td"
 
 # One-off task with the new image; same subnets and security group as the api service
 network=$(aws ecs describe-services --cluster "$CLUSTER" --services api \
@@ -47,14 +48,18 @@ fi
 
 aws ecs update-service --cluster "$CLUSTER" --service api --task-definition "$api_td" > /dev/null
 aws ecs update-service --cluster "$CLUSTER" --service worker --task-definition "$worker_td" > /dev/null
+aws ecs update-service --cluster "$CLUSTER" --service document-worker --task-definition "$document_td" > /dev/null
 echo "Waiting for the new version to become healthy"
-aws ecs wait services-stable --cluster "$CLUSTER" --services api worker
+aws ecs wait services-stable --cluster "$CLUSTER" --services api worker document-worker
 
 # The circuit breaker may have rolled back to the old version: then the deploy failed
-current=$(aws ecs describe-services --cluster "$CLUSTER" --services api \
-  --query 'services[0].taskDefinition' --output text)
-if [ "$current" != "$api_td" ]; then
-  echo "The new version did not start, ECS rolled back to $current"
-  exit 1
-fi
+for pair in "api=$api_td" "worker=$worker_td" "document-worker=$document_td"; do
+  service="${pair%%=*}"
+  current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+    --query 'services[0].taskDefinition' --output text)
+  if [ "$current" != "${pair#*=}" ]; then
+    echo "The new version of $service did not start, ECS rolled back to $current"
+    exit 1
+  fi
+done
 echo "Deployed $IMAGE"
