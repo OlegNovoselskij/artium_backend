@@ -97,6 +97,9 @@ filter does not leave the result short); `python -m app.scripts.try_search` trie
 answers built on this search (RAG) use [LangChain](https://python.langchain.com): `app/rag/retriever.py` is the search
 as a retriever, bound to one user so the access rule always applies (LangSmith tracing would send questions and
 lecture text to that service: it stays off unless the `LANGSMITH_*` variables are set),
+`app/rag/answer.py` gives the found chunks to a chat model (`ANSWER_MODEL`) that must answer only from them or say that
+they have no answer, and returns the answer with the cited chunks (`python -m app.scripts.try_answer "..."` shows every
+step; there is no API endpoint for it yet),
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout

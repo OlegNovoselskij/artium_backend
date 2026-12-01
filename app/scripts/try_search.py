@@ -40,7 +40,7 @@ SECTIONS = (
 )
 
 
-def _sample_material(db) -> LessonMaterial:
+def sample_material(db) -> LessonMaterial:
     material = db.query(LessonMaterial).filter(LessonMaterial.title == TITLE).first()
     if material is not None:
         return material
@@ -79,7 +79,7 @@ def main() -> None:
     embedder = OpenAIEmbedder(config.OPENAI_API_KEY)
     try:
         with SessionLocal() as db:
-            course = _sample_material(db).lesson.module.course
+            course = sample_material(db).lesson.module.course
             course_id = course.id
         while embedding_worker.embed_pending(embedder):
             pass
