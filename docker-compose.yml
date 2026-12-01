@@ -25,7 +25,9 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log
     ports:
       - "8000:8000"
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # only for the search; taken from your shell, never write it here
     volumes:
       - .:/code
     depends_on:

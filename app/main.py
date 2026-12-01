@@ -20,6 +20,7 @@ from app.api.v1 import (
     recommendations,
     reports,
     reviews,
+    search,
     users,
 )
 from app.logging_config import configure_logging
@@ -62,6 +63,7 @@ for module in (
     reviews,
     reports,
     recommendations,
+    search,
 ):
     app.include_router(module.router, prefix="/api/v1")
 

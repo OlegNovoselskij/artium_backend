@@ -91,6 +91,9 @@ for search (`app/chunking.py`: by document structure, then recursively, 800 toke
 stored in the same table with [pgvector](https://github.com/pgvector/pgvector) and an HNSW index for the cosine distance
 (the document worker fills them with OpenAI `text-embedding-3-small` when `OPENAI_API_KEY` is set,
 `app/embedding_worker.py`; `python -m app.scripts.check_embeddings` shows how the model compares a few sentences),
+`POST /api/v1/search` returns the chunks closest to a question,
+only from lessons the user may open (`app/repository/search_repository.py`; HNSW with an iterative scan, so the access
+filter does not leave the result short); `python -m app.scripts.try_search` tries it locally,
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout

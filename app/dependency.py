@@ -71,6 +71,11 @@ def get_embedder() -> OpenAIEmbedder:
     return OpenAIEmbedder(config.OPENAI_API_KEY)
 
 
+def get_search_embedder() -> OpenAIEmbedder | None:
+    """None without a key: the search answers 503, the rest of the API works."""
+    return get_embedder() if config.OPENAI_API_KEY else None
+
+
 @lru_cache
 def get_storage() -> S3Storage:
     return S3Storage(
