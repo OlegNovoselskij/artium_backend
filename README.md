@@ -84,7 +84,10 @@ URLs; text extraction from lesson materials runs in an AWS Lambda: a new materia
 `app/document_worker.py` sends a job to SQS and saves the result that comes back (it works only on AWS, so it is
 not part of Compose; the tests use a fake queue). Study material drafts go the same way to a second Lambda: the
 teacher asks for a draft, reviews it and chooses which questions are copied into the quiz of the module
-(`app/generation_worker.py` reads the result from S3 and validates it again); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
+(`app/generation_worker.py` reads the result from S3 and validates it again). The extracted text is split into chunks
+for search (`app/chunking.py`: by document structure, then recursively, 800 tokens with an overlap of 100);
+`app/chunking_worker.py` saves them to `material_chunks`, uses the database as its queue and builds them again when
+`CHUNKER_VERSION` grows. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
 
@@ -103,6 +106,8 @@ app/
   worker.py       email worker
   document_worker.py  document processing jobs and results
   generation_worker.py  study material drafts: jobs and results (runs inside the document worker)
+  chunking.py     splitting extracted texts into chunks
+  chunking_worker.py    saves the chunks (runs inside the document worker)
 tests/            unit and integration tests
 alembic/          migrations
 ```

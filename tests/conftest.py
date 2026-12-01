@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, text
 from app import redis_client
 from app.database import Base, SessionLocal, engine
 from app.dependency import get_storage
+from app.exceptions import ObjectNotFound
 from app.main import app
 from tests.helpers import create_category, create_user
 
@@ -57,6 +58,8 @@ class FakeStorage:
         ]
 
     def read_object(self, key: str, max_bytes: int) -> bytes:
+        if key not in self.objects:
+            raise ObjectNotFound()
         body = self.objects[key]["body"]
         if len(body) > max_bytes:
             raise ValueError("too large")

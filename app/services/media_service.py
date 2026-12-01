@@ -20,7 +20,7 @@ from app.patterns.observer.event_bus import event_bus
 from app.patterns.observer.events import CatalogChanged
 from app.repository import course_repository, curriculum_repository, media_repository
 from app.security import create_upload_ticket, decode_upload_ticket
-from app.services import curriculum_service, storage_quota
+from app.services import curriculum_service, material_files, storage_quota
 from app.services.access import can_manage_course, get_course_for_edit, get_lesson_for_edit
 from app.storage import S3Storage
 
@@ -173,7 +173,7 @@ def delete_material(db: Session, material_id: int, user: User, storage: S3Storag
     key = material.file_key
     media_repository.delete_material(db, material)
     db.commit()
-    storage.delete_many([key])
+    material_files.delete_with_derived(storage, [key])
 
 
 def get_video_url(db: Session, lesson_id: int, viewer: User | None, storage: S3Storage) -> dict:

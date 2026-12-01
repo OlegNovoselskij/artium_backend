@@ -113,5 +113,9 @@ class LessonMaterial(Base):
     processing_error = Column(String)
     text_key = Column(String)  # storage key of the extracted text, only for "done"
     processing_updated_at = Column(DateTime(timezone=True))
+    # Splitting the text into chunks (app/chunking_worker.py), for "done" materials
+    chunks_version = Column(Integer)  # the chunker version that handled the text; NULL: not handled yet
+    chunks_error = Column(String)  # why the text can never be split
+    chunks_attempted_at = Column(DateTime(timezone=True))
 
     lesson = relationship("Lesson", back_populates="materials")

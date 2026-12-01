@@ -9,7 +9,7 @@ from botocore.client import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app import config
-from app.exceptions import StorageUnavailable
+from app.exceptions import ObjectNotFound, StorageUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,12 @@ class S3Storage:
             response = self._client.get_object(Bucket=self._bucket_for(key), Key=key)
             with response["Body"] as body:
                 data = body.read(max_bytes + 1)
-        except (BotoCoreError, ClientError) as error:
+        except ClientError as error:
+            logger.exception("get_object failed for %s", key)
+            if _error_code(error) == "NoSuchKey":
+                raise ObjectNotFound() from error
+            raise StorageUnavailable() from error
+        except BotoCoreError as error:
             logger.exception("get_object failed for %s", key)
             raise StorageUnavailable() from error
         if len(data) > max_bytes:

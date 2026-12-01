@@ -65,6 +65,10 @@ class StorageUnavailable(Exception):
     pass
 
 
+class ObjectNotFound(StorageUnavailable):
+    """The storage answered: there is no such object. Repeating the read will not help."""
+
+
 class StorageQuotaExceeded(Exception):
     pass
 

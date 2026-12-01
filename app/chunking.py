@@ -62,7 +62,8 @@ def chunk_document(document: ExtractedDocument) -> list[Chunk]:
     )
     chunks: list[Chunk] = []
     for section in document.sections:
-        for content in splitter.split_text(section.text):
+        # some PDF files give the NUL character, and PostgreSQL cannot store it in text
+        for content in splitter.split_text(section.text.replace("\x00", "")):
             chunks.append(
                 Chunk(
                     index=len(chunks),

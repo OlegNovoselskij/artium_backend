@@ -6,6 +6,7 @@ from app.models.user import User
 from app.patterns.proxy.lesson_access import DatabaseLessonContent, LessonAccessProxy
 from app.repository import curriculum_repository, enrollment_repository, media_repository
 from app.schemas.curriculum import LessonCreate, LessonUpdate, ModuleCreate, ModuleUpdate
+from app.services import material_files
 from app.services.access import can_view_course, get_course_for_edit, get_lesson_for_edit, get_module_for_edit
 from app.services.ordering import apply_order
 from app.storage import S3Storage
@@ -63,7 +64,7 @@ def delete_module(db: Session, module_id: int, user: User, storage: S3Storage) -
     keys = media_repository.storage_keys(db, module_id=module.id)  # collect BEFORE the cascade delete
     curriculum_repository.delete(db, module)
     db.commit()
-    storage.delete_many(keys)
+    material_files.delete_with_derived(storage, keys)
 
 
 def reorder_modules(db: Session, course_id: int, user: User, ids: list[int]) -> Course:
@@ -99,7 +100,7 @@ def delete_lesson(db: Session, lesson_id: int, user: User, storage: S3Storage) -
     keys = media_repository.storage_keys(db, lesson_id=lesson.id)
     curriculum_repository.delete(db, lesson)
     db.commit()
-    storage.delete_many(keys)
+    material_files.delete_with_derived(storage, keys)
 
 
 def reorder_lessons(db: Session, module_id: int, user: User, ids: list[int]) -> Module:

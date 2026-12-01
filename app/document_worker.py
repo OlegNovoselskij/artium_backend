@@ -4,6 +4,7 @@ One loop, three steps:
 1. send a job for every "pending" material and mark it "queued";
 2. read results from SQS and save them to the database;
 3. mark materials that stayed "queued" for too long as "failed".
+The same loop splits the extracted texts into chunks (app/chunking_worker.py).
 When generation is on, the same loop does the same three steps for study material drafts
 (app/generation_worker.py): a separate ECS task would cost money and has almost nothing to do.
 
@@ -17,12 +18,12 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.sql import func
 
-from app import config, generation_worker
+from app import chunking_worker, config, generation_worker
 from app.database import SessionLocal
 from app.dependency import get_storage
 from app.document_queue import SqsDocumentQueue, get_document_queue, get_generation_queue
 from app.logging_config import configure_logging
-from app.repository import media_repository
+from app.repository import chunk_repository, media_repository
 from app.schemas.document_messages import ProcessingJob, ProcessingResult
 from app.storage import S3Storage
 
@@ -71,9 +72,12 @@ def apply_result(result: ProcessingResult) -> None:
         if material is None or material.file_key != result.key:
             logger.warning("Result for material %s ignored: it does not exist anymore", result.material_id)
             return
+        text_key = result.text_key if result.status == "done" else None
+        if text_key != material.text_key:  # a repeated delivery must not throw the chunks away
+            chunk_repository.reset(db, material)
         material.processing_status = result.status
         material.processing_error = result.reason[:500] if result.reason else None
-        material.text_key = result.text_key if result.status == "done" else None
+        material.text_key = text_key
         material.processing_updated_at = func.now()
         db.commit()
         logger.info("Material %s processed: %s", result.material_id, result.status)
@@ -128,6 +132,12 @@ def run_once(
     ok = True
     if generation_queue is not None:
         ok = run_generation_steps(generation_queue, storage)
+    if storage is not None and not _stop:
+        try:
+            chunking_worker.chunk_pending(storage)
+        except Exception:
+            logger.exception("Could not split texts into chunks")
+            ok = False
     backlog = False
     try:
         backlog = dispatch_pending(queue) == SEND_BATCH
@@ -157,7 +167,7 @@ def main() -> None:
 
     queue = get_document_queue()
     generation_queue = get_generation_queue() if config.LLM_GENERATION_ENABLED else None
-    storage = get_storage() if generation_queue else None
+    storage = get_storage()
     logger.info("Document worker started, generation is %s", "on" if generation_queue else "off")
     while not _stop:
         if not run_once(queue, generation_queue, storage) and not _stop:

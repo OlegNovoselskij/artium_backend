@@ -13,6 +13,7 @@ from app.patterns.observer.event_bus import event_bus
 from app.patterns.observer.events import CatalogChanged
 from app.repository import category_repository, course_repository, curriculum_repository, media_repository
 from app.schemas.course import CourseCreate, CourseFilters, CourseUpdate
+from app.services import material_files
 from app.services.access import can_view_course, get_course_for_edit
 from app.storage import S3Storage
 
@@ -88,4 +89,4 @@ def delete_course(db: Session, course_id: int, user: User, storage: S3Storage) -
     keys = [*media_repository.storage_keys(db, course_id=course.id), course.cover_key]
     course_repository.delete(db, course)
     db.commit()
-    storage.delete_many(keys)
+    material_files.delete_with_derived(storage, keys)

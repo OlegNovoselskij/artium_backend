@@ -63,6 +63,9 @@ LLM_GENERATION_ENABLED = bool(DOCUMENT_PROCESSING_ENABLED and LLM_JOBS_QUEUE_URL
 # longer than all retries of the Lambda with their pauses
 LLM_TIMEOUT_MINUTES = int(os.getenv("LLM_TIMEOUT_MINUTES", "60"))
 LLM_RESULT_MAX_BYTES = 1024**2  # a real result is a few tens of kilobytes
+# Splitting extracted texts into chunks (app/chunking_worker.py)
+CHUNK_SOURCE_MAX_BYTES = 10 * 1024**2  # the .extracted.json of the largest file the Lambda accepts fits
+CHUNK_RETRY_SECONDS = int(os.getenv("CHUNK_RETRY_SECONDS", "300"))  # pause before a failed attempt is repeated
 
 VALKEY_URL = os.getenv("VALKEY_URL", "redis://localhost:6379/0")
 
