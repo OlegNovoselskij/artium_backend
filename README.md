@@ -87,7 +87,9 @@ teacher asks for a draft, reviews it and chooses which questions are copied into
 (`app/generation_worker.py` reads the result from S3 and validates it again). The extracted text is split into chunks
 for search (`app/chunking.py`: by document structure, then recursively, 800 tokens with an overlap of 100);
 `app/chunking_worker.py` saves them to `material_chunks`, uses the database as its queue and builds them again when
-`CHUNKER_VERSION` grows. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
+`CHUNKER_VERSION` grows. Vectors of the chunks are
+stored in the same table with [pgvector](https://github.com/pgvector/pgvector) and an HNSW index for the cosine distance
+(nothing fills them yet), so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
 

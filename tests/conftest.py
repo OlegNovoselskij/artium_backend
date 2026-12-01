@@ -92,6 +92,8 @@ def database() -> Iterator[None]:
             connection.execute(text(f'CREATE DATABASE "{TEST_DATABASE_NAME}"'))
     server.dispose()
     Base.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))  # migrations do it in a real database
     Base.metadata.create_all(engine)
     yield
     engine.dispose()
