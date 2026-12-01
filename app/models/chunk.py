@@ -39,4 +39,6 @@ class MaterialChunk(Base):
     # empty until the chunk is sent to the embedding model; such rows are not in the index
     embedding = Column(Vector(EMBEDDING_DIMENSIONS))
     embedding_model = Column(String)  # vectors of different models cannot be compared
+    embedding_attempted_at = Column(DateTime(timezone=True))
+    embedding_error = Column(String)  # why the model rejected this very chunk
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

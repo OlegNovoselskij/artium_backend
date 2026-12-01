@@ -55,6 +55,11 @@ SQS_REGION = os.getenv("SQS_REGION", "eu-north-1")
 DOCUMENT_POLL_SECONDS = int(os.getenv("DOCUMENT_POLL_SECONDS", "10"))  # long polling, SQS allows up to 20
 DOCUMENT_TIMEOUT_MINUTES = int(os.getenv("DOCUMENT_TIMEOUT_MINUTES", "30"))  # queued for longer = failed
 
+# Vectors of the chunks for search (app/embeddings.py). The only OpenAI call the backend makes itself; without a key
+# the document worker skips this step and the chunks wait.
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 numbers, see EMBEDDING_DIMENSIONS in app/models/chunk.py
+EMBEDDING_RETRY_SECONDS = int(os.getenv("EMBEDDING_RETRY_SECONDS", "300"))
 # Study material drafts from the extracted text: the same worker talks to the LLM Lambda through two more queues.
 # It needs text extraction; without both queue URLs the teacher gets "not available".
 LLM_JOBS_QUEUE_URL = os.getenv("LLM_JOBS_QUEUE_URL", "")

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app import config, rate_limit
 from app.cache import catalog_cache
 from app.database import get_db
+from app.embeddings import OpenAIEmbedder
 from app.models.user import User
 from app.patterns.adapters.payment_gateway import MockPaymentGateway, PaymentGateway
 from app.patterns.proxy.catalog_cache import CachingCatalogProxy, CatalogReader, DatabaseCatalogReader
@@ -63,6 +64,11 @@ def require_role(*roles: str):
         return user
 
     return checker
+
+
+@lru_cache
+def get_embedder() -> OpenAIEmbedder:
+    return OpenAIEmbedder(config.OPENAI_API_KEY)
 
 
 @lru_cache

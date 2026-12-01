@@ -4,7 +4,8 @@ One loop, three steps:
 1. send a job for every "pending" material and mark it "queued";
 2. read results from SQS and save them to the database;
 3. mark materials that stayed "queued" for too long as "failed".
-The same loop splits the extracted texts into chunks (app/chunking_worker.py).
+The same loop splits the extracted texts into chunks (app/chunking_worker.py) and, with an OpenAI
+key, makes their vectors (app/embedding_worker.py).
 When generation is on, the same loop does the same three steps for study material drafts
 (app/generation_worker.py): a separate ECS task would cost money and has almost nothing to do.
 
@@ -18,10 +19,11 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.sql import func
 
-from app import chunking_worker, config, generation_worker
+from app import chunking_worker, config, embedding_worker, generation_worker
 from app.database import SessionLocal
-from app.dependency import get_storage
+from app.dependency import get_embedder, get_storage
 from app.document_queue import SqsDocumentQueue, get_document_queue, get_generation_queue
+from app.embeddings import Embedder
 from app.logging_config import configure_logging
 from app.repository import chunk_repository, media_repository
 from app.schemas.document_messages import ProcessingJob, ProcessingResult
@@ -126,7 +128,10 @@ def run_generation_steps(queue: SqsDocumentQueue, storage: S3Storage) -> bool:
 
 
 def run_once(
-    queue: SqsDocumentQueue, generation_queue: SqsDocumentQueue | None = None, storage: S3Storage | None = None
+    queue: SqsDocumentQueue,
+    generation_queue: SqsDocumentQueue | None = None,
+    storage: S3Storage | None = None,
+    embedder: Embedder | None = None,
 ) -> bool:
     """One pass of the loop. A broken step does not block the others. Returns False if any step failed."""
     ok = True
@@ -137,6 +142,12 @@ def run_once(
             chunking_worker.chunk_pending(storage)
         except Exception:
             logger.exception("Could not split texts into chunks")
+            ok = False
+    if embedder is not None and not _stop:
+        try:
+            embedding_worker.embed_pending(embedder)
+        except Exception:
+            logger.exception("Could not embed chunks")
             ok = False
     backlog = False
     try:
@@ -168,9 +179,14 @@ def main() -> None:
     queue = get_document_queue()
     generation_queue = get_generation_queue() if config.LLM_GENERATION_ENABLED else None
     storage = get_storage()
-    logger.info("Document worker started, generation is %s", "on" if generation_queue else "off")
+    embedder = get_embedder() if config.OPENAI_API_KEY else None
+    logger.info(
+        "Document worker started, generation is %s, embeddings are %s",
+        "on" if generation_queue else "off",
+        "on" if embedder else "off",
+    )
     while not _stop:
-        if not run_once(queue, generation_queue, storage) and not _stop:
+        if not run_once(queue, generation_queue, storage, embedder) and not _stop:
             time.sleep(ERROR_PAUSE_SECONDS)
     logger.info("Document worker stopped")
 

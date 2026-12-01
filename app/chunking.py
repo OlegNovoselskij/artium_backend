@@ -3,6 +3,7 @@
 The structure comes first: a chunk never crosses a section (a PDF page or the text under a DOCX heading).
 A section that is too long is split further, on the largest boundary that works."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -26,6 +27,13 @@ SEPARATORS = ["\n\n", "\n", SENTENCE_END, " ", ""]
 PDF_SEPARATORS = ["\n\n", SENTENCE_END, "\n", " ", ""]
 
 
+def embedding_text(content: str, headings: Sequence[str]) -> str:
+    """What the embedding model gets: the headings tell what a chunk from the middle of a section is about."""
+    if not headings:
+        return content
+    return " > ".join(headings) + "\n\n" + content
+
+
 @dataclass(frozen=True)
 class Chunk:
     index: int
@@ -36,10 +44,7 @@ class Chunk:
 
     @property
     def embedding_text(self) -> str:
-        """What the embedding model gets: the headings tell what a chunk from the middle of a section is about."""
-        if not self.headings:
-            return self.content
-        return " > ".join(self.headings) + "\n\n" + self.content
+        return embedding_text(self.content, self.headings)
 
 
 @lru_cache(maxsize=1)

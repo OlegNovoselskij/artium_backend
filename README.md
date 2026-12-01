@@ -89,7 +89,9 @@ for search (`app/chunking.py`: by document structure, then recursively, 800 toke
 `app/chunking_worker.py` saves them to `material_chunks`, uses the database as its queue and builds them again when
 `CHUNKER_VERSION` grows. Vectors of the chunks are
 stored in the same table with [pgvector](https://github.com/pgvector/pgvector) and an HNSW index for the cosine distance
-(nothing fills them yet), so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
+(the document worker fills them with OpenAI `text-embedding-3-small` when `OPENAI_API_KEY` is set,
+`app/embedding_worker.py`; `python -m app.scripts.check_embeddings` shows how the model compares a few sentences),
+so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
 
@@ -110,6 +112,8 @@ app/
   generation_worker.py  study material drafts: jobs and results (runs inside the document worker)
   chunking.py     splitting extracted texts into chunks
   chunking_worker.py    saves the chunks (runs inside the document worker)
+  embeddings.py   texts to vectors (OpenAI)
+  embedding_worker.py   fills the vectors of the chunks (runs inside the document worker)
 tests/            unit and integration tests
 alembic/          migrations
 ```

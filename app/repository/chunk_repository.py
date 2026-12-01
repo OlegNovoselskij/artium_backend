@@ -60,6 +60,41 @@ def reset(db: Session, material: LessonMaterial) -> None:
     material.chunks_attempted_at = None
 
 
+def claim_for_embedding(db: Session, model: str, attempted_before: datetime, limit: int) -> list[MaterialChunk]:
+    """Chunks without a vector of this model, marked as attempted. Locked until commit, other workers skip them."""
+    chunks = (
+        db.query(MaterialChunk)
+        .filter(
+            or_(MaterialChunk.embedding_model.is_(None), MaterialChunk.embedding_model != model),
+            or_(
+                MaterialChunk.embedding_attempted_at.is_(None),
+                MaterialChunk.embedding_attempted_at < attempted_before,
+            ),
+        )
+        # never tried first: the ones that keep failing do not hold back the others
+        .order_by(MaterialChunk.embedding_attempted_at.asc().nulls_first(), MaterialChunk.id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+        .all()
+    )
+    for chunk in chunks:
+        chunk.embedding_attempted_at = func.now()
+    return chunks
+
+
+def save_embeddings(db: Session, model: str, vectors: dict[int, list[float]]) -> None:
+    for chunk_id, vector in vectors.items():
+        db.query(MaterialChunk).filter(MaterialChunk.id == chunk_id).update(
+            {"embedding": vector, "embedding_model": model, "embedding_error": None}, synchronize_session=False
+        )
+
+
+def save_embedding_error(db: Session, chunk_id: int, error: str) -> None:
+    db.query(MaterialChunk).filter(MaterialChunk.id == chunk_id).update(
+        {"embedding_error": error[:500]}, synchronize_session=False
+    )
+
+
 def list_chunks(db: Session, material_id: int) -> list[MaterialChunk]:
     return (
         db.query(MaterialChunk)
