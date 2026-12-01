@@ -10,3 +10,4 @@ __pycache__
 .ruff_cache
 tests
 deploy
+eval_reports/

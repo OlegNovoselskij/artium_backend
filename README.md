@@ -99,7 +99,10 @@ as a retriever, bound to one user so the access rule always applies (LangSmith t
 lecture text to that service: it stays off unless the `LANGSMITH_*` variables are set),
 `app/rag/answer.py` gives the found chunks to a chat model (`ANSWER_MODEL`) that must answer only from them or say that
 they have no answer, and returns the answer with the cited chunks (`python -m app.scripts.try_answer "..."` shows every
-step), and `POST /api/v1/ask` is the same for signed-in users (20 questions per hour),
+step), and `POST /api/v1/ask` is the same for signed-in users (20 questions per hour);
+`python -m app.scripts.eval_rag` measures its quality on a fixed set of questions (`app/rag/evaluation/`: the search
+and the answers separately, a model as the judge, which is first checked on answers graded by a person; paid calls,
+local only),
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout

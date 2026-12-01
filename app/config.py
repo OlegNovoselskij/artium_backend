@@ -63,6 +63,8 @@ EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 numbers, see EMBEDDING_DIMENS
 # The chat model of the answers (app/rag). Providers retire models, so both can be changed without a new build.
 ANSWER_MODEL = os.getenv("ANSWER_MODEL", "gpt-6-luna")
 ANSWER_REASONING_EFFORT = os.getenv("ANSWER_REASONING_EFFORT", "low")
+# grades the answers in app/rag/evaluation; a stronger model than the one that answers is the better judge
+EVAL_JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", ANSWER_MODEL)
 EMBEDDING_RETRY_SECONDS = int(os.getenv("EMBEDDING_RETRY_SECONDS", "300"))
 # Study material drafts from the extracted text: the same worker talks to the LLM Lambda through two more queues.
 # It needs text extraction; without both queue URLs the teacher gets "not available".

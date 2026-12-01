@@ -14,3 +14,4 @@ venv/
 *.log
 Thumbs.db
 .DS_Store
+eval_reports/
