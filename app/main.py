@@ -6,6 +6,7 @@ from app.admin import setup_admin
 from app.api import dev_pages, health
 from app.api.error_handlers import register_error_handlers
 from app.api.v1 import (
+    ask,
     auth,
     categories,
     certificates,
@@ -64,6 +65,7 @@ for module in (
     reports,
     recommendations,
     search,
+    ask,
 ):
     app.include_router(module.router, prefix="/api/v1")
 

@@ -251,6 +251,10 @@ class MaterialTextNotReady(Exception):
     pass
 
 
+class AnswerUnavailable(Exception):
+    pass
+
+
 class SearchUnavailable(Exception):
     pass
 

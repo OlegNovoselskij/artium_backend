@@ -3,6 +3,7 @@ from functools import lru_cache
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from langchain_openai import ChatOpenAI
 from sqlalchemy.orm import Session
 
 from app import config, rate_limit
@@ -12,6 +13,7 @@ from app.embeddings import OpenAIEmbedder
 from app.models.user import User
 from app.patterns.adapters.payment_gateway import MockPaymentGateway, PaymentGateway
 from app.patterns.proxy.catalog_cache import CachingCatalogProxy, CatalogReader, DatabaseCatalogReader
+from app.rag.model import create_chat_model
 from app.repository import user_repository
 from app.security import decode_access_token
 from app.storage import S3Storage
@@ -74,6 +76,16 @@ def get_embedder() -> OpenAIEmbedder:
 def get_search_embedder() -> OpenAIEmbedder | None:
     """None without a key: the search answers 503, the rest of the API works."""
     return get_embedder() if config.OPENAI_API_KEY else None
+
+
+@lru_cache
+def get_chat_model() -> ChatOpenAI:
+    return create_chat_model(config.OPENAI_API_KEY)
+
+
+def get_answer_model() -> ChatOpenAI | None:
+    """None without a key: asking answers 503."""
+    return get_chat_model() if config.OPENAI_API_KEY else None
 
 
 @lru_cache

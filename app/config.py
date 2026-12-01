@@ -55,8 +55,9 @@ SQS_REGION = os.getenv("SQS_REGION", "eu-north-1")
 DOCUMENT_POLL_SECONDS = int(os.getenv("DOCUMENT_POLL_SECONDS", "10"))  # long polling, SQS allows up to 20
 DOCUMENT_TIMEOUT_MINUTES = int(os.getenv("DOCUMENT_TIMEOUT_MINUTES", "30"))  # queued for longer = failed
 
-# Vectors for search (app/embeddings.py): of the chunks (document worker) and of a search query (API). The only
-# OpenAI calls the backend makes itself; without a key the chunks wait and the search answers 503.
+# OpenAI calls of the backend itself: vectors of the chunks (document worker) and of a search query (API,
+# app/embeddings.py), and the answers to questions (API, app/rag). Without a key the chunks wait, and the search
+# and the answers return 503.
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 numbers, see EMBEDDING_DIMENSIONS in app/models/chunk.py
 # The chat model of the answers (app/rag). Providers retire models, so both can be changed without a new build.

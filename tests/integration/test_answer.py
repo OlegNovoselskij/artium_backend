@@ -24,7 +24,7 @@ class FakeOpenAI:
 
     def model(self):
         transport = httpx2.MockTransport(self._handle)
-        return create_chat_model("test-key", http_client=httpx2.Client(transport=transport), max_retries=0)
+        return create_chat_model("test-key", http_client=httpx2.Client(transport=transport))  # the real settings
 
     def _handle(self, request):
         self.requests.append(json.loads(request.content))

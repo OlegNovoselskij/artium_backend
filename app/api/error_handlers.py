@@ -31,6 +31,7 @@ ERROR_MAP: dict[type[Exception], tuple[int, str]] = {
     exc.InvalidUploadedFile: (422, "Uploaded file has a wrong type or is too large, it was removed"),
     exc.LessonHasNoVideo: (404, "Lesson has no video"),
     exc.MaterialNotFound: (404, "Material not found"),
+    exc.AnswerUnavailable: (503, "Answers are not available, try again later"),
     exc.SearchUnavailable: (503, "Search is not available, try again later"),
     exc.GenerationNotFound: (404, "Generation not found"),
     exc.GenerationAlreadyOpen: (409, "This material has a generation in progress or a draft waiting for review"),

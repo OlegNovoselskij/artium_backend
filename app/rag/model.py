@@ -4,8 +4,10 @@ from langchain_openai import ChatOpenAI
 
 from app import config
 
-TIMEOUT_SECONDS = 40  # a person is waiting for the answer
-SDK_RETRIES = 1
+# A person is waiting, and CloudFront waits 60 seconds for the whole request (terraform/stand/cdn.tf). No automatic
+# repeat: it would not fit into that time, and the answer of a lost attempt may still be paid for
+TIMEOUT_SECONDS = 25
+SDK_RETRIES = 0
 # includes the hidden "thinking" tokens of a reasoning model; limits the price of one answer
 MAX_OUTPUT_TOKENS = 2000
 

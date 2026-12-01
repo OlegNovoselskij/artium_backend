@@ -99,7 +99,7 @@ as a retriever, bound to one user so the access rule always applies (LangSmith t
 lecture text to that service: it stays off unless the `LANGSMITH_*` variables are set),
 `app/rag/answer.py` gives the found chunks to a chat model (`ANSWER_MODEL`) that must answer only from them or say that
 they have no answer, and returns the answer with the cited chunks (`python -m app.scripts.try_answer "..."` shows every
-step; there is no API endpoint for it yet),
+step), and `POST /api/v1/ask` is the same for signed-in users (20 questions per hour),
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout
