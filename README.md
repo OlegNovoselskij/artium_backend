@@ -93,7 +93,10 @@ stored in the same table with [pgvector](https://github.com/pgvector/pgvector) a
 `app/embedding_worker.py`; `python -m app.scripts.check_embeddings` shows how the model compares a few sentences),
 `POST /api/v1/search` returns the chunks closest to a question,
 only from lessons the user may open (`app/repository/search_repository.py`; HNSW with an iterative scan, so the access
-filter does not leave the result short); `python -m app.scripts.try_search` tries it locally,
+filter does not leave the result short); `python -m app.scripts.try_search` tries it locally;
+answers built on this search (RAG) use [LangChain](https://python.langchain.com): `app/rag/retriever.py` is the search
+as a retriever, bound to one user so the access rule always applies (LangSmith tracing would send questions and
+lecture text to that service: it stays off unless the `LANGSMITH_*` variables are set),
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout

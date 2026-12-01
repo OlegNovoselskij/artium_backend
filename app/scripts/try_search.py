@@ -13,8 +13,10 @@ from app import config, embedding_worker
 from app.chunking import CHUNKER_VERSION, chunk_document
 from app.database import SessionLocal
 from app.embeddings import EmbeddingError, OpenAIEmbedder
+from app.exceptions import SearchUnavailable
 from app.models.catalog import Course, Lesson, LessonMaterial, Module
-from app.repository import chunk_repository, search_repository
+from app.rag.retriever import MaterialRetriever
+from app.repository import chunk_repository
 from app.schemas.extracted_document import ExtractedDocument
 
 TITLE = "Пробна лекція для пошуку"
@@ -81,16 +83,21 @@ def main() -> None:
             course_id = course.id
         while embedding_worker.embed_pending(embedder):
             pass
-        vector = embedder.embed([question]).vectors[0]
     except EmbeddingError as error:
         raise SystemExit(str(error)) from None
     with SessionLocal() as db:
         teacher = db.get(Course, course_id).teacher  # may read every lesson of the course
-        found = search_repository.nearest_chunks(db, teacher, vector, embedder.model, 3, course_id)
+        retriever = MaterialRetriever(db=db, viewer=teacher, embedder=embedder, course_id=course_id, limit=3)
+        try:
+            found = retriever.invoke(question)  # the standard call of every LangChain retriever
+        except SearchUnavailable:
+            raise SystemExit("The question was not embedded, see the log above") from None
     print(f"\nquestion: {question}\nthe 3 nearest chunks (a smaller distance is closer):")
-    for row in found:
-        print(f"\n  {row.distance:.3f}  {row.course_title} / {row.lesson_title} / {' > '.join(row.headings)}")
-        print(f"         {row.content}")
+    for document in found:
+        source = document.metadata
+        headings = " > ".join(source["headings"])
+        print(f"\n  {source['distance']:.3f}  {source['course_title']} / {source['lesson_title']} / {headings}")
+        print(f"         {document.page_content}")
 
 
 if __name__ == "__main__":
