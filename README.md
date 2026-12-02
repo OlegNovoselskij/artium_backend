@@ -102,7 +102,7 @@ they have no answer, and returns the answer with the cited chunks (`python -m ap
 step), and `POST /api/v1/ask` is the same for signed-in users (20 questions per hour);
 `python -m app.scripts.eval_rag` measures its quality on a fixed set of questions (`app/rag/evaluation/`: the search
 and the answers separately, a model as the judge, which is first checked on answers graded by a person; paid calls,
-local only),
+local only); `app/rag/agent/` is the same RAG as a LangGraph graph (analyze, search, grade, rewrite the query and search again up to twice, answer, check the citations), behind `POST /api/v1/chat` (a conversation kept in `chat_threads` and `chat_messages`, private to its owner, up to 20 questions, deleted with `DELETE /api/v1/chat/{thread_id}`; 20 messages per hour): try it with `python -m app.scripts.try_agent`,
 so PostgreSQL needs the extension: Compose and CI use the `pgvector/pgvector` image. Deleting a material also deletes the files made from it (`services/material_files.py`); one-time codes are stored as HMACs; the catalog cache is versioned and invalidated after the commit.
 
 ## Project layout

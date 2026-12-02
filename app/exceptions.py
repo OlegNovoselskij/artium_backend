@@ -259,6 +259,14 @@ class SearchUnavailable(Exception):
     pass
 
 
+class ThreadNotFound(Exception):
+    pass
+
+
+class ThreadFull(Exception):
+    pass
+
+
 class ModuleHasNoQuiz(Exception):
     pass
 

@@ -1,5 +1,6 @@
 from app.models.attempt import AttemptAnswer, QuizAttempt
 from app.models.catalog import Category, Course, Lesson, LessonMaterial, Module
+from app.models.chat import ChatMessage, ChatThread
 from app.models.chunk import MaterialChunk
 from app.models.email_code import EmailCode
 from app.models.email_outbox import EmailOutbox

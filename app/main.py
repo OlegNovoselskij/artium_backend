@@ -10,6 +10,7 @@ from app.api.v1 import (
     auth,
     categories,
     certificates,
+    chat,
     courses,
     curriculum,
     enrollments,
@@ -66,6 +67,7 @@ for module in (
     recommendations,
     search,
     ask,
+    chat,
 ):
     app.include_router(module.router, prefix="/api/v1")
 

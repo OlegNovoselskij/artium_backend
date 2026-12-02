@@ -8,7 +8,7 @@ import openai
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.runnables import Runnable, RunnableConfig
+from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
 from app.rag.retriever import MaterialRetriever
@@ -72,10 +72,46 @@ def format_sources(documents: list[Document]) -> str:
     )
 
 
-def build_chain(chat_model: BaseChatModel) -> Runnable:
-    """The values of the prompt go in; {"parsed": ModelAnswer, "raw": the message, "parsing_error"} comes out."""
-    structured = chat_model.with_structured_output(ModelAnswer, method="json_schema", strict=True, include_raw=True)
-    return PROMPT | structured
+def run_structured(
+    prompt: ChatPromptTemplate,
+    schema: type[BaseModel],
+    chat_model: BaseChatModel,
+    values: dict,
+    config: RunnableConfig | None = None,
+) -> BaseModel:
+    """One call of the model whose reply must have the shape of the schema. Every call of the RAG goes through here."""
+    structured = chat_model.with_structured_output(schema, method="json_schema", strict=True, include_raw=True)
+    try:
+        result = (prompt | structured).invoke(values, config=config)
+    # ValueError: the reply is not the JSON we asked for (for example cut off by the limit of tokens)
+    except (openai.OpenAIError, ValueError) as error:
+        # the message may quote the lecture or a part of the key: only the kind of the error goes on
+        status = getattr(error, "status_code", None)
+        raise AnswerError(f"{type(error).__name__}" + (f" (HTTP {status})" if status else "")) from None
+    if result["parsed"] is None:  # for example the model refused
+        raise AnswerError(type(result["parsing_error"]).__name__)
+    usage = result["raw"].usage_metadata or {}
+    logger.info("%s: tokens in=%s out=%s", schema.__name__, usage.get("input_tokens"), usage.get("output_tokens"))
+    return result["parsed"]
+
+
+def ask_model(
+    documents: list[Document], chat_model: BaseChatModel, question: str, config: RunnableConfig | None = None
+) -> ModelAnswer:
+    """The model reads the sources and answers. What it says is not checked yet, see verify_answer."""
+    values = {"question": question, "sources": format_sources(documents)}
+    reply = run_structured(PROMPT, ModelAnswer, chat_model, values, config)
+    logger.info("Answer: found=%s", reply.found)
+    return reply
+
+
+def verify_answer(reply: ModelAnswer, documents: list[Document]) -> Answer:
+    """The schema guarantees the shape, not the truth: numbers that were never given are dropped."""
+    cited = [documents[number - 1] for number in dict.fromkeys(reply.sources) if 1 <= number <= len(documents)]
+    text = reply.answer.strip()
+    if not reply.found or not text or not cited:  # an answer without a source cannot be checked: don't show it
+        return Answer(found=False)
+    return Answer(found=True, text=text, sources=cited)
 
 
 def answer_question(
@@ -87,25 +123,4 @@ def answer_question(
         return Answer(found=False)  # nothing the user may read: no reason to pay for a call
 
     retriever.db.rollback()  # the model takes seconds: don't hold a transaction and a connection meanwhile
-    try:
-        result = build_chain(chat_model).invoke(
-            {"question": question, "sources": format_sources(documents)}, config=config
-        )
-    # ValueError: the reply is not the JSON we asked for (for example cut off by the limit of tokens)
-    except (openai.OpenAIError, ValueError) as error:
-        # the message may quote the lecture or a part of the key: only the kind of the error goes on
-        status = getattr(error, "status_code", None)
-        raise AnswerError(f"{type(error).__name__}" + (f" (HTTP {status})" if status else "")) from None
-
-    reply = result["parsed"]
-    if reply is None:  # for example the model refused
-        raise AnswerError(type(result["parsing_error"]).__name__)
-    usage = result["raw"].usage_metadata or {}
-    logger.info("Answer: found=%s, tokens in=%s out=%s", reply.found, usage.get("input_tokens"), usage.get("output_tokens"))
-
-    # the schema guarantees the shape, not the truth: numbers that were never given are dropped
-    cited = [documents[number - 1] for number in dict.fromkeys(reply.sources) if 1 <= number <= len(documents)]
-    text = reply.answer.strip()
-    if not reply.found or not text or not cited:  # an answer without a source cannot be checked: don't show it
-        return Answer(found=False)
-    return Answer(found=True, text=text, sources=cited)
+    return verify_answer(ask_model(documents, chat_model, question, config), documents)

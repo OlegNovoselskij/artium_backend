@@ -33,6 +33,8 @@ ERROR_MAP: dict[type[Exception], tuple[int, str]] = {
     exc.MaterialNotFound: (404, "Material not found"),
     exc.AnswerUnavailable: (503, "Answers are not available, try again later"),
     exc.SearchUnavailable: (503, "Search is not available, try again later"),
+    exc.ThreadNotFound: (404, "Conversation not found"),
+    exc.ThreadFull: (409, "This conversation is too long, start a new one"),
     exc.GenerationNotFound: (404, "Generation not found"),
     exc.GenerationAlreadyOpen: (409, "This material has a generation in progress or a draft waiting for review"),
     exc.GenerationNotReady: (409, "Only a draft with the status ready can be approved or rejected"),
