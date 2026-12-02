@@ -8,5 +8,6 @@ from app.models.enrollment import Certificate, Enrollment, LessonProgress, Payme
 from app.models.generation import MaterialGeneration
 from app.models.notification import Notification
 from app.models.quiz import AnswerOption, Question, Quiz
+from app.models.quiz_run import QuizRun
 from app.models.review import Review
 from app.models.user import User
