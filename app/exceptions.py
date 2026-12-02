@@ -273,3 +273,31 @@ class ModuleHasNoQuiz(Exception):
 
 class InvalidQuestionSelection(Exception):
     pass
+
+
+class QuizRunNotFound(Exception):
+    pass
+
+
+class QuizRunAlreadyOpen(Exception):
+    pass
+
+
+class QuizRunNotAwaitingReview(Exception):
+    pass
+
+
+class QuizRunNotFailed(Exception):
+    pass
+
+
+class StaleReviewRound(Exception):
+    pass
+
+
+class QuizAgentsUnavailable(Exception):
+    pass
+
+
+class MaterialHasNoChunks(Exception):
+    pass

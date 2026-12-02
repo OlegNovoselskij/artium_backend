@@ -102,3 +102,7 @@ def list_chunks(db: Session, material_id: int) -> list[MaterialChunk]:
         .order_by(MaterialChunk.chunk_index)
         .all()
     )
+
+
+def has_chunks(db: Session, material_id: int) -> bool:
+    return db.query(MaterialChunk.id).filter(MaterialChunk.material_id == material_id).first() is not None
