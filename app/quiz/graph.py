@@ -260,19 +260,11 @@ class QuizProgress:
     trace: list[str] = field(default_factory=list)  # the steps taken so far, in order
 
 
-def run_quiz(graph, thread_id: str, decision: dict | None = None, config: RunnableConfig | None = None) -> QuizProgress:
-    """Starts the graph (no decision) or goes on after the teacher (the decision). The graph runs until it ends or
-    asks the teacher again; the state of the thread is saved by the checkpointer."""
-    run_config = {**(config or {}), "configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
-    if decision is None:
-        start = {"questions": [], "rounds": 0, "outcome": "", "trace": []}
-    else:
-        try:
-            # checked before the graph is touched. Written out in full: LangGraph takes an empty answer ({}) for
-            # "no answer" and would ask the teacher again.
-            start = Command(resume=Decision.model_validate(decision).model_dump())
-        except ValidationError:
-            raise QuizError("the decision of the teacher has a wrong shape") from None
+def _run_config(thread_id: str, config: RunnableConfig | None) -> RunnableConfig:
+    return {**(config or {}), "configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
+
+
+def _invoke(graph, start, run_config: RunnableConfig) -> QuizProgress:
     try:
         state = graph.invoke(start, config=run_config)
     except GraphRecursionError:
@@ -282,3 +274,32 @@ def run_quiz(graph, thread_id: str, decision: dict | None = None, config: Runnab
     return QuizProgress(
         state["outcome"], final=state.get("final", []), reason=state.get("reason", ""), trace=state["trace"]
     )
+
+
+def run_quiz(graph, thread_id: str, decision: dict | None = None, config: RunnableConfig | None = None) -> QuizProgress:
+    """Starts the graph (no decision) or goes on after the teacher (the decision). The graph runs until it ends or
+    asks the teacher again; the state of the thread is saved by the checkpointer."""
+    run_config = _run_config(thread_id, config)
+    if decision is None:
+        if graph.get_state(run_config).values:
+            # a second start would begin from the plan again and pay for all of it twice
+            raise QuizError("this run has been started already: use continue_quiz")
+        start = {"questions": [], "rounds": 0, "outcome": "", "trace": []}
+    else:
+        try:
+            # checked before the graph is touched. Written out in full: LangGraph takes an empty answer ({}) for
+            # "no answer" and would ask the teacher again.
+            start = Command(resume=Decision.model_validate(decision).model_dump())
+        except ValidationError:
+            raise QuizError("the decision of the teacher has a wrong shape") from None
+    return _invoke(graph, start, run_config)
+
+
+def continue_quiz(graph, thread_id: str, config: RunnableConfig | None = None) -> QuizProgress:
+    """Goes on from the last saved step, for a run that was cut short: the process died or the model failed. The
+    steps that are saved are not done again. A run that waits for the teacher asks again; a finished one gives its
+    result."""
+    run_config = _run_config(thread_id, config)
+    if not graph.get_state(run_config).values:
+        raise QuizError("there is nothing to continue: this run has not been started")
+    return _invoke(graph, None, run_config)
