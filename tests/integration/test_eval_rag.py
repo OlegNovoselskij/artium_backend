@@ -11,6 +11,7 @@ from app import config, embedding_worker
 from app.embeddings import Embedded, EmbeddingError
 from app.models.catalog import Course
 from app.models.chunk import EMBEDDING_DIMENSIONS, MaterialChunk
+from app.rag.agent import steps
 from app.rag.evaluation import runner
 from app.rag.evaluation.corpus import COURSE_TITLE, rebuild_course
 from app.rag.evaluation.dataset import load_dataset
@@ -303,3 +304,149 @@ def test_cases_that_could_not_run_do_not_change_the_numbers(db, course, embedder
     assert summary["cases"] == 2
     assert summary["outcomes"] == {"passed": 1, "error": 1}
     assert summary["retrieval"]["recall@5"] == 1.0
+
+
+STEP_OF = {steps.ANALYZE_PROMPT: "analyze", steps.GRADE_PROMPT: "grade", steps.REWRITE_PROMPT: "rewrite"}
+
+
+def play_agent(llm, case_id=None, question=None, **replies):
+    """The fake model plays the steps of the agent. The answer step cites the evidence of the case, if it is given."""
+    asked = question or CASES[case_id].question
+    queues = {
+        "analyze": [{"question": asked, "action": "search", "query": asked, "clarification": ""}],
+        "grade": [{"reason": "r", "enough": True}],
+        "rewrite": [{"query": asked}],
+        "answer": [{"found": False, "answer": "", "sources": []}],
+    } | {name: reply if isinstance(reply, list) else [reply] for name, reply in replies.items()}
+
+    def prepare():
+        request = llm.requests[-1]
+        step = STEP_OF.get(request["input"][0]["content"], "answer")
+        queue = queues[step]
+        llm.reply = queue.pop(0) if len(queue) > 1 else queue[0]
+        if step == "answer" and "answer" not in replies and case_id:
+            sources = json.loads(request["input"][1]["content"].split("Sources (JSON):\n", 1)[1])
+            numbers = [s["number"] for s in sources if any(quote in s["text"] for quote in CASES[case_id].evidence)]
+            llm.reply = {"found": bool(numbers), "answer": "Відповідь.", "sources": numbers}
+
+    llm.on_request = prepare
+    return llm
+
+
+def run_agent_case(db, course, embedder, case_id, llm, judge=None):
+    judge_model = None if judge is None else judge.model()
+    return runner.run_case(db, CASES[case_id], course, embedder, llm.model(), judge_model, agent=True)
+
+
+def test_the_agent_is_measured_like_the_chain(db, course, embedder):
+    judge = FakeOpenAI()
+    judge.reply = {"reason": "тому", "correct": True, "faithful": True}
+
+    result = run_agent_case(db, course, embedder, "dlq", play_agent(FakeOpenAI(), "dlq"), judge)
+
+    assert (result.outcome, result.found, result.correct, result.clarified) == ("passed", True, True, False)
+    assert (result.recall, result.citation_recall, result.citation_precision) == (1.0, 1.0, 1.0)
+    assert (result.searches, result.model_calls) == (1, 3)  # analyze, grade, answer
+    assert result.queries == [CASES["dlq"].question]
+    assert (result.input_tokens, result.output_tokens) == (30, 15)  # all the calls of the agent, not only the answer
+
+
+def test_a_second_search_is_counted(db, course, embedder):
+    llm = play_agent(FakeOpenAI(), "dlq", grade=[{"reason": "r", "enough": False}, {"reason": "r", "enough": True}])
+
+    result = run_agent_case(db, course, embedder, "dlq", llm)
+
+    assert (result.outcome, result.searches, result.model_calls) == ("passed", 2, 5)
+    assert len(result.queries) == 2
+
+
+def test_a_question_of_the_agent_is_not_an_answer(db, course, embedder):
+    ask = {"question": "?", "action": "clarify", "query": "", "clarification": "Про що саме?"}
+
+    needless = run_agent_case(db, course, embedder, "dlq", play_agent(FakeOpenAI(), "dlq", analyze=ask))
+    right = run_agent_case(db, course, embedder, "off-capital", play_agent(FakeOpenAI(), "off-capital", analyze=ask))
+
+    assert (needless.outcome, needless.clarified, needless.found, needless.answer) == (
+        "needless_question",
+        True,
+        False,
+        "Про що саме?",
+    )
+    assert (needless.searches, needless.model_calls) == (0, 1)
+    assert (right.outcome, right.clarified) == ("passed", True)
+    summary = runner.summarize([needless, right])
+    assert summary["clarifications"] == 2
+    assert summary["answers"]["answered_when_it_should"] == 0.0
+    assert summary["answers"]["refused_when_it_should"] == 1.0
+
+
+def test_a_failure_of_the_agent_is_an_error(db, course, embedder):
+    llm = FakeOpenAI()
+    llm.status = 500
+
+    result = run_agent_case(db, course, embedder, "dlq", llm)
+
+    assert (result.outcome, result.found) == ("error", None)
+    assert "SECRET" not in result.answer
+
+
+def test_the_recorder_remembers_every_search():
+    from langchain_core.documents import Document
+
+    recorder = runner.Recorder()
+    recorder.on_retriever_end([Document(page_content="a")])
+    recorder.on_retriever_end([Document(page_content="b"), Document(page_content="c")])
+
+    assert [d.page_content for d in recorder.documents] == ["b", "c"]  # the agent answers from the last search
+    assert [d.page_content for d in recorder.seen] == ["a", "b", "c"]  # a leak is looked for in all of them
+    assert recorder.searches == 2
+
+
+def test_repeats_show_which_questions_are_not_stable(db, course, embedder):
+    good = run_agent_case(db, course, embedder, "dlq", play_agent(FakeOpenAI(), "dlq"))
+    bad = run_agent_case(db, course, embedder, "dlq", play_agent(FakeOpenAI(), "dlq", answer={"found": False}))
+    other = run_agent_case(db, course, embedder, "off-capital", play_agent(FakeOpenAI(), "off-capital"))
+    bad.run = 2
+
+    summary = runner.summarize([good, bad, other])
+
+    assert summary["unstable_cases"] == {"dlq": "1/2 passed"}
+    assert summary["pass_rate"] == pytest.approx(2 / 3)
+    assert (summary["model_calls_mean"], summary["searches_mean"], summary["searches_max"]) == (3.0, 1.0, 1)
+
+
+def test_a_run_of_the_agent_with_repeats(embedder, capsys):
+    chat, judge = play_agent(FakeOpenAI(), question="запитання"), FakeOpenAI()
+    judge.reply = {"reason": "r", "correct": True, "faithful": True}
+
+    report = eval_rag.evaluate(embedder, chat.model(), judge.model(), say=lambda line: None, agent=True, repeat=2)
+    eval_rag.print_report(report)
+
+    assert report["summary"]["cases"] == 2 * len(DATASET.cases)
+    assert {case["run"] for case in report["cases"]} == {1, 2}
+    assert report["settings"]["agent"] is True
+    assert report["settings"]["repeat"] == 2
+    assert report["settings"]["agent_prompts"] and report["settings"]["agent_max_attempts"] == 2
+    assert report["summary"]["model_calls_mean"] == 3.0
+    assert "(run 2)" in capsys.readouterr().out
+    json.dumps(report)
+
+
+def test_a_run_of_the_chain_says_it_is_not_the_agent(embedder):
+    report = eval_rag.evaluate(embedder, None, None, say=lambda line: None)
+
+    assert (report["settings"]["agent"], report["settings"]["repeat"]) == (False, 1)
+    assert report["settings"]["agent_prompts"] is None
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["--agent", "--retrieval-only"], ["--repeat", "0"], ["--repeat", "11"], ["--repeat", "2", "--retrieval-only"]],
+)
+def test_the_script_checks_its_flags(monkeypatch, flags):
+    monkeypatch.setattr("sys.argv", ["eval_rag", *flags])
+
+    with pytest.raises(SystemExit) as stopped:
+        eval_rag.main()
+
+    assert stopped.value.code == 2

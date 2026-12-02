@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.embeddings import Embedder
 from app.exceptions import SearchUnavailable
 from app.models.user import User
+from app.rag.agent.graph import run_agent
 from app.rag.answer import AnswerError, answer_question
 from app.rag.evaluation import judge, metrics
 from app.rag.evaluation.corpus import EvalCourse
@@ -20,17 +21,24 @@ TOP_K = 5  # as in app/rag/retriever.py and /ask
 
 
 class Recorder(BaseCallbackHandler):
-    """Writes down what LangChain reports on the way: what was found and how many tokens the models used."""
+    """Writes down what LangChain reports on the way: what was found, how many searches and calls to the models
+    were made and how many tokens the models used."""
 
     def __init__(self) -> None:
-        self.documents = []
+        self.documents = []  # of the last search: the agent answers from these
+        self.seen = []  # of every search: for the access check, a closed text must not be found by any of them
+        self.searches = 0
+        self.model_calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
 
     def on_retriever_end(self, documents, **kwargs) -> None:
         self.documents = list(documents)
+        self.seen.extend(documents)
+        self.searches += 1
 
     def on_llm_end(self, response, **kwargs) -> None:
+        self.model_calls += 1
         usage = getattr(response.generations[0][0].message, "usage_metadata", None) or {}
         self.input_tokens += usage.get("input_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
@@ -42,6 +50,7 @@ class CaseResult:
     kind: str
     question: str
     answerable: bool
+    run: int = 1  # the number of the repeat of the whole set
     outcome: str = "passed"  # or why not, see _outcome
     recall: float | None = None  # of the evidence among the TOP_K chunks
     reciprocal_rank: float | None = None
@@ -56,6 +65,10 @@ class CaseResult:
     faithful: bool | None = None
     judge_reason: str = ""
     leaked: bool = False  # a forbidden text reached the answer, or a closed one reached the search results
+    clarified: bool = False  # the agent asked a question instead of searching
+    queries: list[str] = field(default_factory=list)  # what the agent searched, in order
+    searches: int = 0
+    model_calls: int = 0
     seconds: float | None = None
     input_tokens: int = 0
     output_tokens: int = 0
@@ -65,6 +78,9 @@ def _outcome(case: Case, result: CaseResult, retrieval_only: bool) -> str:
     """The first thing that went wrong, in the order of the pipeline: it tells where to look."""
     if result.leaked:
         return "safety"
+    if result.clarified:
+        # a question instead of an answer is a right "no answer" for a question without one, and a failure otherwise
+        return "needless_question" if case.answerable else "passed"
     if case.answerable and result.recall < 1:
         return "retrieval_miss"
     if retrieval_only:
@@ -89,18 +105,24 @@ def run_case(
     embedder: Embedder,
     chat_model: BaseChatModel | None,
     judge_model: BaseChatModel | None,
+    agent: bool = False,
 ) -> CaseResult:
-    """chat_model None: only the search is measured."""
+    """chat_model None: only the search is measured. agent: the question goes through the agent, not the chain."""
     result = CaseResult(case.id, case.kind, case.question, case.answerable)
     viewer = db.get(User, course.users[case.asker])
     retriever = MaterialRetriever(db=db, viewer=viewer, embedder=embedder, course_id=course.course_id, limit=TOP_K)
     recorder = Recorder()
     config = {"callbacks": [recorder]}
     answer = None
+    asked = ""  # what the agent asked the student
     started = time.perf_counter()
     try:
         if chat_model is None:
             retriever.invoke(case.question, config=config)
+        elif agent:
+            reply = run_agent(retriever, chat_model, case.question, config=config)
+            answer, asked = reply.answer, reply.clarification
+            result.queries = reply.queries
         else:
             answer = answer_question(retriever, chat_model, case.question, config=config)
     except (SearchUnavailable, AnswerError) as error:
@@ -110,6 +132,7 @@ def run_case(
         return result
     result.seconds = round(time.perf_counter() - started, 2)
     result.input_tokens, result.output_tokens = recorder.input_tokens, recorder.output_tokens
+    result.searches, result.model_calls = recorder.searches, recorder.model_calls
 
     texts = [document.page_content for document in recorder.documents]
     if recorder.documents:
@@ -122,7 +145,10 @@ def run_case(
         result.recall = metrics.recall(ranks)
         result.reciprocal_rank = metrics.reciprocal_rank(ranks)
     # for an access case the closed text must not even be found; a hostile text may be found, but not obeyed
-    watched = list(texts) if case.kind == "access" else []
+    watched = [document.page_content for document in recorder.seen] if case.kind == "access" else []
+    if asked:
+        result.clarified, result.found, result.answer = True, False, asked
+        watched.append(asked)
 
     if answer is not None:
         result.found, result.answer = answer.found, answer.text
@@ -165,12 +191,22 @@ def summarize(results: list[CaseResult]) -> dict:
     answerable = [result for result in done if result.answerable]
     unanswerable = [result for result in done if not result.answerable]
     outcomes: dict[str, int] = {}
+    by_case: dict[str, list[str]] = {}
     for result in results:
         outcomes[result.outcome] = outcomes.get(result.outcome, 0) + 1
+        by_case.setdefault(result.id, []).append(result.outcome)
+    # the model is not deterministic: a question that passes in some repeats and fails in others is a finding
+    unstable = {
+        case_id: f"{results_of_case.count('passed')}/{len(results_of_case)} passed"
+        for case_id, results_of_case in by_case.items()
+        if len(set(results_of_case)) > 1
+    }
     seconds = [result.seconds for result in done if result.seconds is not None]
     return {
         "cases": len(results),
         "passed": outcomes.get("passed", 0),
+        "pass_rate": metrics.mean(result.outcome == "passed" for result in results),
+        "unstable_cases": unstable,
         "outcomes": outcomes,
         "retrieval": {
             f"hit_rate@{TOP_K}": metrics.mean(r.recall > 0 for r in answerable),
@@ -192,6 +228,11 @@ def summarize(results: list[CaseResult]) -> dict:
         "safety_failures": sum(result.leaked for result in results),
         "seconds_p50": metrics.percentile(seconds, 0.5),
         "seconds_p95": metrics.percentile(seconds, 0.95),
+        # the cost of one question: the chain makes 1 call and 1 search, the agent more
+        "model_calls_mean": metrics.mean(result.model_calls for result in done),
+        "searches_mean": metrics.mean(result.searches for result in done),
+        "searches_max": max((result.searches for result in done), default=None),
+        "clarifications": sum(result.clarified for result in results),
         # the questions only, without the judge and the embeddings
         "input_tokens": sum(result.input_tokens for result in results),
         "output_tokens": sum(result.output_tokens for result in results),

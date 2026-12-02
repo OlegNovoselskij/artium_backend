@@ -2,10 +2,12 @@
 
     python -m app.scripts.eval_rag                    the search, the answers and the judge
     python -m app.scripts.eval_rag --retrieval-only   only the search (embeddings: almost free)
+    python -m app.scripts.eval_rag --agent --repeat 3 the same questions through the agent, 3 times
     python -m app.scripts.eval_rag --compare eval_reports/<an older report>.json
 
 Adds a test course "[eval] RAG test course" (rebuilt on every run) and saves a report to eval_reports/.
-Needs OPENAI_API_KEY; the full run makes about 60 paid calls to the chat model. Not for production.
+Needs OPENAI_API_KEY; the full run makes about 60 paid calls to the chat model, the agent about 3 times more per
+repeat (3 to 5 calls per question). Not for production.
 """
 
 import argparse
@@ -23,6 +25,7 @@ from app.database import SessionLocal
 from app.embeddings import Embedder, EmbeddingError, OpenAIEmbedder
 from app.models.catalog import Lesson, LessonMaterial, Module
 from app.models.chunk import MaterialChunk
+from app.rag.agent import graph, steps
 from app.rag.answer import SYSTEM_PROMPT
 from app.rag.evaluation import runner
 from app.rag.evaluation.corpus import rebuild_course
@@ -31,6 +34,7 @@ from app.rag.evaluation.judge import JUDGE_PROMPT
 from app.rag.model import create_chat_model
 
 REPORTS = Path("eval_reports")
+MAX_REPEAT = 10
 
 
 def _missing_vectors(db, course_id: int, model: str) -> int:
@@ -48,8 +52,9 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-def evaluate(embedder: Embedder, chat_model, judge_model, say=print) -> dict:
-    """chat_model None: only the search. judge_model None: the answers are not graded."""
+def evaluate(embedder: Embedder, chat_model, judge_model, say=print, agent: bool = False, repeat: int = 1) -> dict:
+    """chat_model None: only the search. judge_model None: the answers are not graded. agent: through the agent.
+    repeat: how many times the whole set is run (the models are not deterministic, one run is one sample)."""
     dataset, dataset_hash = load_dataset()
     with SessionLocal() as db:
         course = rebuild_course(db, dataset.corpus)
@@ -62,11 +67,15 @@ def evaluate(embedder: Embedder, chat_model, judge_model, say=print) -> dict:
 
     judge_check = runner.check_judge(judge_model, dataset.judge_checks) if judge_model else None
     results = []
-    for case in dataset.cases:
-        with SessionLocal() as db:
-            result = runner.run_case(db, case, course, embedder, chat_model, judge_model)
-        results.append(result)
-        say(f"  {result.outcome:<15} {case.id}")
+    for number in range(1, repeat + 1):
+        if repeat > 1:
+            say(f"run {number} of {repeat}")
+        for case in dataset.cases:
+            with SessionLocal() as db:
+                result = runner.run_case(db, case, course, embedder, chat_model, judge_model, agent=agent)
+            result.run = number
+            results.append(result)
+            say(f"  {result.outcome:<17} {case.id}")
 
     return {
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -74,6 +83,10 @@ def evaluate(embedder: Embedder, chat_model, judge_model, say=print) -> dict:
         "settings": {
             "dataset": dataset_hash,
             "retrieval_only": chat_model is None,
+            "agent": agent,
+            "repeat": repeat,
+            "agent_prompts": _hash(steps.ANALYZE_PROMPT + steps.GRADE_PROMPT + steps.REWRITE_PROMPT) if agent else None,
+            "agent_max_attempts": graph.MAX_ATTEMPTS if agent else None,
             "top_k": runner.TOP_K,
             "chunker": f"v{CHUNKER_VERSION} {CHUNK_TOKENS}/{OVERLAP_TOKENS}",
             "embedding_model": embedder.model,
@@ -130,7 +143,10 @@ def print_report(report: dict, previous: dict | None = None) -> None:
     if failed:
         print("\nNot passed")
     for case in failed:
-        print(f"\n  [{case['outcome']}] {case['id']}: {case['question']}")
+        run = f" (run {case['run']})" if report["settings"].get("repeat", 1) > 1 else ""
+        print(f"\n  [{case['outcome']}] {case['id']}{run}: {case['question']}")
+        if case.get("queries"):
+            print(f"    searched: {'; '.join(case['queries'])}")
         if case["retrieved"]:
             print(f"    found: {'; '.join(case['retrieved'])}")
         if case["answer"]:
@@ -142,8 +158,16 @@ def print_report(report: dict, previous: dict | None = None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Quality of the RAG on the test set")
     parser.add_argument("--retrieval-only", action="store_true", help="measure only the search")
+    parser.add_argument("--agent", action="store_true", help="answer through the agent, not the chain")
+    parser.add_argument("--repeat", type=int, default=1, help=f"run the set several times (1 to {MAX_REPEAT})")
     parser.add_argument("--compare", type=Path, help="an older report to compare with")
     args = parser.parse_args()
+    if args.agent and args.retrieval_only:
+        parser.error("--agent needs the models: it cannot be used with --retrieval-only")
+    if not 1 <= args.repeat <= MAX_REPEAT:
+        parser.error(f"--repeat must be from 1 to {MAX_REPEAT}")
+    if args.repeat > 1 and args.retrieval_only:
+        parser.error("the search gives the same result every time: --repeat is for the answers")
     if config.APP_ENV == "production":
         raise SystemExit("Refusing to create test data in production")
     if not config.OPENAI_API_KEY:
@@ -157,12 +181,14 @@ def main() -> None:
         chat_model = create_chat_model(config.OPENAI_API_KEY, **patient)
         judge_model = create_chat_model(config.OPENAI_API_KEY, model=config.EVAL_JUDGE_MODEL, **patient)
     try:
-        report = evaluate(OpenAIEmbedder(config.OPENAI_API_KEY), chat_model, judge_model)
+        report = evaluate(
+            OpenAIEmbedder(config.OPENAI_API_KEY), chat_model, judge_model, agent=args.agent, repeat=args.repeat
+        )
     except EmbeddingError as error:
         raise SystemExit(str(error)) from None
 
     REPORTS.mkdir(exist_ok=True)
-    mode = "retrieval" if args.retrieval_only else "full"
+    mode = "retrieval" if args.retrieval_only else "agent" if args.agent else "full"
     path = REPORTS / f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{mode}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print_report(report, previous)
