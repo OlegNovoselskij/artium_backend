@@ -74,6 +74,12 @@ LLM_GENERATION_ENABLED = bool(DOCUMENT_PROCESSING_ENABLED and LLM_JOBS_QUEUE_URL
 # longer than all retries of the Lambda with their pauses
 LLM_TIMEOUT_MINUTES = int(os.getenv("LLM_TIMEOUT_MINUTES", "60"))
 LLM_RESULT_MAX_BYTES = 1024**2  # a real result is a few tens of kilobytes
+# The quiz agents (app/quiz, app/quiz_worker.py): they run in a worker of their own and call the chat model for
+# minutes, so nothing else may wait for them. They need the key of OpenAI; the teacher gets "not available" without it.
+QUIZ_AGENTS_ENABLED = os.getenv("QUIZ_AGENTS_ENABLED", "false").lower() == "true" and bool(OPENAI_API_KEY)
+# A run that says "running" and has not been touched for longer is taken for the one of a worker that died. A right
+# run takes a few minutes; the limit must be above that, or two workers would run the same graph.
+QUIZ_RUN_TIMEOUT_MINUTES = int(os.getenv("QUIZ_RUN_TIMEOUT_MINUTES", "20"))
 # Splitting extracted texts into chunks (app/chunking_worker.py)
 CHUNK_SOURCE_MAX_BYTES = 10 * 1024**2  # the .extracted.json of the largest file the Lambda accepts fits
 CHUNK_RETRY_SECONDS = int(os.getenv("CHUNK_RETRY_SECONDS", "300"))  # pause before a failed attempt is repeated
