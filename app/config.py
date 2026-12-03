@@ -80,6 +80,14 @@ QUIZ_AGENTS_ENABLED = os.getenv("QUIZ_AGENTS_ENABLED", "false").lower() == "true
 # A run that says "running" and has not been touched for longer is taken for the one of a worker that died. A right
 # run takes a few minutes; the limit must be above that, or two workers would run the same graph.
 QUIZ_RUN_TIMEOUT_MINUTES = int(os.getenv("QUIZ_RUN_TIMEOUT_MINUTES", "20"))
+# The cost brake: no new run (and no retry) while the runs touched in the last 24 hours have used this many tokens.
+# A run that is already going is not stopped. 0 turns the limit off.
+QUIZ_DAILY_TOKEN_LIMIT = int(os.getenv("QUIZ_DAILY_TOKEN_LIMIT", "1000000"))
+# How often the quiz worker says that it is alive (a log line that CloudWatch turns into a metric)
+QUIZ_HEARTBEAT_SECONDS = int(os.getenv("QUIZ_HEARTBEAT_SECONDS", "60"))
+# Tracing in LangSmith (app/tracing.py) is turned on by LANGSMITH_TRACING + LANGSMITH_API_KEY in the environment.
+# The texts of lectures, questions and answers are sent to it only with this flag.
+TRACE_CONTENT = os.getenv("TRACE_CONTENT", "false").lower() == "true"
 # Splitting extracted texts into chunks (app/chunking_worker.py)
 CHUNK_SOURCE_MAX_BYTES = 10 * 1024**2  # the .extracted.json of the largest file the Lambda accepts fits
 CHUNK_RETRY_SECONDS = int(os.getenv("CHUNK_RETRY_SECONDS", "300"))  # pause before a failed attempt is repeated

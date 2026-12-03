@@ -29,8 +29,10 @@ from app.api.v1 import (
 from app.logging_config import configure_logging
 from app.middleware import CloudFrontSchemeMiddleware, RequestContextMiddleware
 from app.patterns.observer.subscribers import register_subscribers
+from app.tracing import configure_tracing
 
 configure_logging()
+configure_tracing()
 
 app = FastAPI(title="Online Courses API", version="1.0.0")
 

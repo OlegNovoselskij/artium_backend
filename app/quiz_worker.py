@@ -13,6 +13,7 @@ the last saved step of the graph.
 
 import logging
 import signal
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -23,6 +24,7 @@ from app.database import SessionLocal
 from app.exceptions import ModuleHasNoQuiz
 from app.logging_config import configure_logging
 from app.models.quiz_run import QuizRun
+from app.quiz import health
 from app.quiz.checkpoint import open_checkpointer
 from app.quiz.chunks import database_chunks
 from app.quiz.graph import QuizError, QuizProgress, build_quiz_graph, continue_quiz, run_quiz
@@ -31,6 +33,7 @@ from app.rag.answer import AnswerError
 from app.rag.model import create_chat_model
 from app.repository import quiz_run_repository
 from app.services import quiz_run_service
+from app.tracing import configure_tracing
 
 logger = logging.getLogger("quiz_worker")
 
@@ -153,8 +156,14 @@ def process_next(saver, chat_model) -> bool:
     graph = build_quiz_graph(chat_model, database_chunks(material_id), saver)
     usage = UsageCounter()
     progress, failure = None, None
+    started = time.monotonic()
     try:
-        progress = drive(graph, thread_id, decision, {"callbacks": [usage]})
+        progress = drive(
+            graph,
+            thread_id,
+            decision,
+            {"callbacks": [usage], "metadata": {"run_id": run_id, "material_id": material_id}},
+        )
     except (AnswerError, QuizError) as error:
         failure = f"{type(error).__name__}: {error}"[:500]  # a model error says only its kind, never the lecture
         logger.error("Quiz run %s stopped: %s", run_id, failure)
@@ -167,7 +176,7 @@ def process_next(saver, chat_model) -> bool:
         status, forget = saved
         if forget:
             saver.delete_thread(thread_id)
-        logger.info("Quiz run %s: %s", run_id, status)
+        health.pass_finished(run_id, status, usage.input_tokens, usage.output_tokens, time.monotonic() - started)
     return True
 
 
@@ -186,6 +195,7 @@ def run_once(saver, chat_model) -> bool:
 
 def main() -> None:
     configure_logging()
+    configure_tracing()
     if not config.QUIZ_AGENTS_ENABLED:
         raise SystemExit("Set OPENAI_API_KEY and QUIZ_AGENTS_ENABLED=true to run the quiz worker")
     signal.signal(signal.SIGTERM, _request_stop)
@@ -193,11 +203,14 @@ def main() -> None:
 
     # nobody waits for a background run: a longer timeout and repeats, so a passing network error does not fail it
     chat_model = create_chat_model(config.OPENAI_API_KEY, timeout=60, max_retries=2)
+    stopped = threading.Event()
+    health.start_heartbeat(stopped)
     with open_checkpointer(setup=True) as saver:
         logger.info("Quiz worker started")
         while not _stop:
             if not run_once(saver, chat_model) and not _stop:
                 time.sleep(POLL_SECONDS)
+    stopped.set()
     logger.info("Quiz worker stopped")
 
 

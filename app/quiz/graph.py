@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.quiz import checks, steps
 from app.quiz.chunks import Chunk, ChunkLoader, sample
+from app.tracing import trace_config
 
 QUESTIONS = 5  # topics, so questions, at most
 MAX_REWRITES = 2  # per question, after the first version; the remark of the teacher starts the count again
@@ -261,7 +262,9 @@ class QuizProgress:
 
 
 def _run_config(thread_id: str, config: RunnableConfig | None) -> RunnableConfig:
-    return {**(config or {}), "configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
+    # the thread_id is in the metadata too: it finds the trace of a run in LangSmith
+    traced = trace_config("quiz-run", config, thread_id=thread_id)
+    return {**traced, "configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
 
 
 def _invoke(graph, start, run_config: RunnableConfig) -> QuizProgress:

@@ -48,6 +48,7 @@ ERROR_MAP: dict[type[Exception], tuple[int, str]] = {
     exc.QuizRunNotFailed: (409, "Only a failed run can be retried"),
     exc.StaleReviewRound: (409, "The questions were updated, reload the draft and decide again"),
     exc.QuizAgentsUnavailable: (503, "Quiz generation by agents is not available"),
+    exc.QuizDailyLimitReached: (429, "The daily limit of quiz generation is reached, try again tomorrow"),
     exc.MaterialHasNoChunks: (409, "The text of this material is not prepared for search yet"),
     exc.EnrollmentNotFound: (404, "Enrollment not found"),
     exc.AlreadyEnrolled: (409, "You are already enrolled in this course"),

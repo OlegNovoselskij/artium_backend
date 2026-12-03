@@ -1,6 +1,7 @@
 """Quiz runs: what the worker does with the database when a run reaches its end."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.exceptions import (
     MaterialHasNoChunks,
     ModuleHasNoQuiz,
     QuizAgentsUnavailable,
+    QuizDailyLimitReached,
     QuizRunAlreadyOpen,
     QuizRunNotAwaitingReview,
     QuizRunNotFailed,
@@ -38,10 +40,18 @@ def publish(db: Session, run: QuizRun, final: list[dict]) -> list[int]:
     return [question.id for question in added]
 
 
+def _check_budget(db: Session) -> None:
+    """A run costs many calls of the paid model: while the last day has used up the limit, no new run starts."""
+    limit = config.QUIZ_DAILY_TOKEN_LIMIT
+    if limit > 0 and quiz_run_repository.tokens_used_since(db, datetime.now(UTC) - timedelta(days=1)) >= limit:
+        raise QuizDailyLimitReached()
+
+
 def start(db: Session, material_id: int, user: User) -> QuizRun:
     material = get_material_for_edit(db, material_id, user)
     if not config.QUIZ_AGENTS_ENABLED:
         raise QuizAgentsUnavailable()
+    _check_budget(db)
     if not chunk_repository.has_chunks(db, material.id):
         raise MaterialHasNoChunks()
     if generation_repository.lock_quiz_of_module(db, material.lesson.module_id) is None:
@@ -103,6 +113,7 @@ def retry(db: Session, run_id: int, user: User) -> QuizRun:
         raise QuizRunNotFailed()
     if not config.QUIZ_AGENTS_ENABLED:
         raise QuizAgentsUnavailable()
+    _check_budget(db)
     run.status, run.error, run.status_updated_at = "queued", None, func.now()
     try:
         db.commit()

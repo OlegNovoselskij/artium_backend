@@ -28,6 +28,13 @@ services:
     environment:
       <<: *app-environment
       OPENAI_API_KEY: ${OPENAI_API_KEY:-} # only for the search; taken from your shell, never write it here
+      # tracing in LangSmith: off until you set these in your shell (never write the key here)
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-atrium-local}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
+      TRACE_CONTENT: ${TRACE_CONTENT:-true} # local demo data: the texts go to LangSmith with the traces; false hides them
+      QUIZ_AGENTS_ENABLED: "true" # the API accepts runs of the quiz agents; the key above is needed
     volumes:
       - .:/code
     depends_on:
@@ -46,6 +53,25 @@ services:
     depends_on:
       - db
       - mailpit
+    restart: unless-stopped
+
+  quiz-worker:
+    build: .
+    command: python -m app.quiz_worker
+    environment:
+      <<: *app-environment
+      QUIZ_AGENTS_ENABLED: "true"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # taken from your shell, never write it here
+      # tracing in LangSmith: off until you set these in your shell (never write the key here)
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-atrium-local}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
+      TRACE_CONTENT: ${TRACE_CONTENT:-true} # local demo data: the texts go to LangSmith with the traces; false hides them
+    volumes:
+      - .:/code
+    depends_on:
+      - db
     restart: unless-stopped
 
   db:

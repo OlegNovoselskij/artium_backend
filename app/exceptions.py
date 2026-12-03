@@ -301,3 +301,7 @@ class QuizAgentsUnavailable(Exception):
 
 class MaterialHasNoChunks(Exception):
     pass
+
+
+class QuizDailyLimitReached(Exception):
+    pass

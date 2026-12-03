@@ -23,6 +23,7 @@ from app.rag.agent import steps
 from app.rag.answer import Answer, AnswerError, ModelAnswer
 from app.rag.retriever import MaterialRetriever
 from app.schemas.search import SearchRequest
+from app.tracing import trace_config
 
 MAX_ATTEMPTS = 2  # searches per question
 # The longest honest way is analyze, then twice search and grade with a rewrite between, then answer and check: 8
@@ -173,7 +174,7 @@ def run_agent(
     }
     agent = build_agent(retriever, chat_model, max_attempts)
     try:
-        state = agent.invoke(start, config={**(config or {}), "recursion_limit": RECURSION_LIMIT})
+        state = agent.invoke(start, config={**trace_config("chat-agent", config), "recursion_limit": RECURSION_LIMIT})
     except GraphRecursionError:
         raise AnswerError("GraphRecursionError") from None
     if state["clarification"]:
